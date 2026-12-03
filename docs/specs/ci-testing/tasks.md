@@ -186,3 +186,8 @@ This retains actual fake Embedder execution; no other test semantics change.
 
 - [x] **C14 (FR-43, SC-17).** Определять область изменений в job `docs` и
   пропускать нативные jobs только при подтверждённом изменении документации.
+
+## Delta 2026-12-03 — C15
+
+- [x] **C15 (FR-44, SC-18).** Исправить проверки истории Sync (#219) и границы
+  страницы `list_docs` (#220) с реальным индексом и daemon IPC.

@@ -69,6 +69,11 @@ impl Env {
         command
     }
 
+    fn index_with_cli(&self) {
+        let output = self.cmd().arg("index").output().expect("index fixture");
+        assert!(output.status.success(), "index fixture: {output:?}");
+    }
+
     fn start_daemon(&mut self) {
         let child = self
             .cmd()
@@ -450,21 +455,24 @@ fn list_docs_limit_is_clamped() {
             format!("# D{index}\n\nclamp page body.\n").as_bytes(),
         );
     }
+    // The fixture build can outlast a blocking IPC read on Windows.
+    env.index_with_cli();
     env.start_daemon();
-    index_project(&env);
     let mut client = env.bound();
 
     let value = page(&mut client, MAX_HITS + 5, None);
     let docs = value["docs"].as_array().expect("docs");
     assert_eq!(docs.len(), MAX_HITS, "limit must clamp to MAX_HITS");
+    for (index, doc) in docs.iter().enumerate() {
+        assert_eq!(doc["path"], format!("d/{index:04}.md"));
+    }
     let cursor = value["next_cursor"]
         .as_str()
         .expect("clamped page must expose a cursor");
+    assert_eq!(cursor, format!("d/{:04}.md", MAX_HITS - 1));
     let second = page(&mut client, 10, Some(cursor));
-    assert!(
-        paths_of(&second).contains(&format!("d/{MAX_HITS:04}.md")),
-        "clamped pagination must still reach the last document: {second}"
-    );
+    assert_eq!(paths_of(&second), [format!("d/{MAX_HITS:04}.md")]);
+    assert!(second["next_cursor"].is_null(), "unexpected page: {second}");
 }
 
 #[test]
@@ -485,8 +493,7 @@ fn get_doc_escaping_never_overflows_the_frame() {
     );
     // Register/index only tiny documents. Replace the file before starting
     // the watcher: framing does not need to index megabytes of control bytes.
-    let indexed = env.cmd().arg("index").output().expect("index fixture");
-    assert!(indexed.status.success(), "index fixture: {indexed:?}");
+    env.index_with_cli();
     write_file(env.root(), "control.md", body.as_bytes());
     env.start_daemon();
     let mut client = env.bound();

@@ -7,6 +7,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use docsbase_memory::daemon::lifecycle::{MAX_CONNECTIONS, ensure_daemon_with, stop_daemon};
+use docsbase_memory::error::Error;
 use docsbase_memory::ipc::client::Client;
 use docsbase_memory::ipc::protocol::{PROTOCOL_VERSION, Request, encode};
 use docsbase_memory::platform;
@@ -463,56 +464,21 @@ fn connection_flood_is_refused_and_daemon_survives() {
 
 #[test]
 fn sync_jobs_retention_via_enqueue() {
-    let env = Env::new();
-    let project_dir = TempDir::new().expect("project");
-    let project = project_dir.path();
-    fs::write(project.join("a.md"), "# A\n").expect("doc");
-    let output = env
-        .cli()
-        .args(["index"])
-        .arg(project)
-        .output()
-        .expect("index");
-    assert!(output.status.success(), "index failed: {output:?}");
-    env.start();
-
-    let mut client = Client::connect(&env.transport, env.cache()).expect("connect");
-    client.handshake(project).expect("bind session");
-    for _ in 0..(MAX_SYNC_JOBS + 5) {
-        let job = client
-            .call_tool("sync_start", serde_json::json!({}))
-            .expect("sync_start");
-        let job_id = job["job_id"].as_i64().expect("job id");
-        loop {
-            let status = client
-                .call_tool("sync_status", serde_json::json!({ "job_id": job_id }))
-                .expect("sync_status");
-            let state = status["state"].as_str().unwrap_or_default();
-            if state == "done" || state == "error" {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-    drop(client);
-
-    let conn = rusqlite::Connection::open(env.cache().join(DB_FILE)).expect("db");
-    let count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM sync_jobs", [], |row| row.get(0))
-        .expect("count");
-    assert!(
-        usize::try_from(count).unwrap_or(usize::MAX) <= MAX_SYNC_JOBS,
-        "retention must bound sync_jobs, got {count}"
-    );
-    env.stop();
+    assert_sync_history(None, MAX_SYNC_JOBS, MAX_SYNC_JOBS + 5);
 }
 
 #[test]
 fn configured_sync_history_retains_the_newest_receipts_on_both_registries() {
     for version in [1, 2] {
-        let env = Env::new();
-        let project = TempDir::new().unwrap();
-        let config = TempDir::new().unwrap();
+        assert_sync_history(Some(version), 2, 4);
+    }
+}
+
+fn assert_sync_history(config_version: Option<u8>, keep: usize, job_count: usize) {
+    let env = Env::new();
+    let project = TempDir::new().unwrap();
+    let config = TempDir::new().unwrap();
+    if let Some(version) = config_version {
         let header = if version == 2 {
             "config_version = 2\n"
         } else {
@@ -520,32 +486,34 @@ fn configured_sync_history_retains_the_newest_receipts_on_both_registries() {
         };
         fs::write(
             config.path().join("config.toml"),
-            format!("{header}[daemon]\nmax_sync_jobs = 2\n"),
+            format!("{header}[daemon]\nmax_sync_jobs = {keep}\n"),
         )
         .unwrap();
-        fs::write(project.path().join("guide.md"), "# Sync history\n").unwrap();
+    }
+    fs::write(project.path().join("guide.md"), "# Sync history\n").unwrap();
 
-        let command = || {
-            let mut command = env.cli();
-            command
-                .env("DOCSBASE_CONFIG_DIR", config.path())
-                .env("DOCSBASE_DATA_DIR", config.path().join("data"));
-            command
-        };
-        let indexed = command().arg("index").arg(project.path()).output().unwrap();
-        assert!(indexed.status.success(), "version {version}: {indexed:?}");
-        let mut daemon = command()
-            .args(["serve", "--detached", "--grace-ms", "10000"])
-            .spawn()
-            .unwrap();
-        assert!(wait_until(Duration::from_secs(10), || env.endpoint_up()));
-        let mut client = Client::connect(&env.transport, env.cache()).unwrap();
-        client.handshake(project.path()).unwrap();
-        let db = rusqlite::Connection::open_with_flags(
-            env.cache().join(DB_FILE),
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
+    let command = || {
+        let mut command = env.cli();
+        command
+            .env("DOCSBASE_CONFIG_DIR", config.path())
+            .env("DOCSBASE_DATA_DIR", config.path().join("data"));
+        command
+    };
+    let indexed = command().arg("index").arg(project.path()).output().unwrap();
+    assert!(indexed.status.success(), "{config_version:?}: {indexed:?}");
+    let mut daemon = command()
+        .args(["serve", "--detached", "--grace-ms", "10000"])
+        .spawn()
         .unwrap();
+    assert!(wait_until(Duration::from_secs(10), || env.endpoint_up()));
+    let mut client = Client::connect(&env.transport, env.cache()).unwrap();
+    client.handshake(project.path()).unwrap();
+    let db = rusqlite::Connection::open_with_flags(
+        env.cache().join(DB_FILE),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    if let Some(version) = config_version {
         let has_catalog: bool = db
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'project_generation_head')",
@@ -554,60 +522,70 @@ fn configured_sync_history_retains_the_newest_receipts_on_both_registries() {
             )
             .unwrap();
         assert_eq!(has_catalog, version == 2);
-        let mut receipts = db.prepare("SELECT id FROM sync_jobs ORDER BY id").unwrap();
-        let mut jobs = Vec::new();
-        for _ in 0..4 {
-            let mut id = None;
-            assert!(wait_until(Duration::from_secs(5), || {
-                match client.call_tool("sync_start", serde_json::json!({})) {
-                    Ok(reply) => {
-                        let candidate = reply["job_id"].as_i64().unwrap();
-                        if jobs.last() == Some(&candidate) {
-                            // V5 can return the terminal receipt while its native
-                            // owner still holds the admission permit.
-                            assert_eq!(reply["state"], "done");
-                        } else {
-                            assert!(jobs.last().is_none_or(|previous| candidate > *previous));
-                            id = Some(candidate);
-                        }
-                        id.is_some()
-                    }
-                    Err(error) => {
-                        assert!(
-                            error
-                                .to_string()
-                                .contains("project sync is starting or retiring"),
-                            "{error}"
-                        );
-                        false
-                    }
-                }
-            }));
-            let id = id.unwrap();
-            jobs.push(id);
-            assert!(wait_until(Duration::from_secs(5), || {
-                let reply = client
-                    .call_tool("sync_status", serde_json::json!({"job_id": id}))
-                    .unwrap();
-                assert_ne!(reply["state"], "error");
-                reply["state"] == "done"
-            }));
-            let kept = receipts
-                .query_map([], |row| row.get::<_, i64>(0))
-                .unwrap()
-                .collect::<Result<Vec<_>, _>>()
-                .unwrap();
-            assert_eq!(
-                kept,
-                jobs[jobs.len().saturating_sub(2)..],
-                "version {version} must retain the two newest receipts"
-            );
-        }
-
-        drop(client);
-        env.stop();
-        assert!(daemon.wait().unwrap().success());
     }
+    let mut receipts = db.prepare("SELECT id FROM sync_jobs ORDER BY id").unwrap();
+    let mut jobs = Vec::new();
+    for _ in 0..job_count {
+        let id = complete_next_sync(&mut client, jobs.last().copied());
+        jobs.push(id);
+        let kept = receipts
+            .query_map([], |row| row.get::<_, i64>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            kept,
+            jobs[jobs.len().saturating_sub(keep)..],
+            "expected the newest receipts with limit {keep} after Sync {id}"
+        );
+    }
+
+    drop(client);
+    env.stop();
+    assert!(daemon.wait().unwrap().success());
+}
+
+fn complete_next_sync(client: &mut Client, previous: Option<i64>) -> i64 {
+    let mut id = None;
+    assert!(
+        wait_until(Duration::from_secs(5), || {
+            let reply = match client.call_tool("sync_start", serde_json::json!({})) {
+                Ok(reply) => reply,
+                Err(Error::Admission { message })
+                    if message == "project sync is starting or retiring; retry sync" =>
+                {
+                    return false;
+                }
+                Err(error) => panic!("sync_start failed: {error}"),
+            };
+            let candidate = reply["job_id"].as_i64().expect("sync_start job ID");
+            // The native owner can still advertise its terminal receipt until it retires.
+            if previous == Some(candidate) {
+                assert_eq!(reply["state"], "done", "{reply}");
+                return false;
+            }
+            assert!(previous.is_none_or(|last| candidate > last), "{reply}");
+            id = Some(candidate);
+            true
+        }),
+        "no new Sync job after {previous:?}"
+    );
+    let id = id.unwrap();
+    assert!(
+        wait_until(Duration::from_secs(5), || {
+            let reply = client
+                .call_tool("sync_status", serde_json::json!({"job_id": id}))
+                .expect("sync_status");
+            assert_eq!(reply["job_id"], id, "{reply}");
+            match reply["state"].as_str() {
+                Some("done") => true,
+                Some("queued" | "running") => false,
+                _ => panic!("unexpected Sync status: {reply}"),
+            }
+        }),
+        "Sync job {id} never finished"
+    );
+    id
 }
 
 #[cfg(unix)]
