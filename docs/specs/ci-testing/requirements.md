@@ -359,3 +359,13 @@ The official `cli-full` profile includes `web`; lean Cargo defaults remain lean.
   assertions сохраняются.
 - **SC-16 clarification:** stronger exact-count assertion на старом shared fixture
   должна дать sensitivity RED до исправления fixture; затем focused GREEN.
+
+## Delta 2026-12-03 — C14. Нативные проверки для программных изменений
+
+- **FR-43.** На PR и push в main обязательная job `docs` проверяет пути между
+  базой события и деревом, которое тестирует Actions. Если все изменения
+  касаются Markdown-документации из списка в `docs/ci.md`, допускается
+  пропустить `linux`, `macos` и `windows`. Имена required checks сохраняются.
+- **SC-17.** Смешанные изменения, перенос кода в документацию, файлы тестового
+  корпуса, SQL из specs и недоступная база запускают все три job. Ручной запуск
+  всегда включает нативные проверки.

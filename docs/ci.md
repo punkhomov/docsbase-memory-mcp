@@ -21,6 +21,16 @@ release builds и полные native suites на Linux/macOS/Windows испол
 | `bench-live` | еженедельно и вручную | полный замер с отчётом по умолчанию. Ручной `mode=smoke` проверяет реальные document/query embeddings и rerank на моделях по умолчанию |
 | `release` | version tag или manual | сборка/упаковка CLI; публикация только для tag |
 
+На PR и push в `main` job `docs` проверяет весь diff. Нативные jobs
+пропускаются, если изменения затрагивают только `AGENTS.md`, `README.md`,
+`README.ru.md`, `CHANGELOG.md`, `SECURITY.md` в корне, Markdown-файлы
+непосредственно в `docs/` или Markdown под `docs/specs/`. Markdown в
+`tests/fixtures/` и SQL в спеках запускают полный CI. При переименовании
+учитываются оба пути. Если базы события нет в shallow checkout (например,
+после push нескольких коммитов), запускаются все проверки. Чтобы явно
+проверить все платформы на выбранной ветке, используйте
+`gh workflow run ci.yml --ref <branch>`.
+
 Required checks — ровно `docs`, `linux`, `macos`, `windows`; их имена и настройки
 защиты main сохраняются. Source compatibility workflow не запускается на PR или
 push main и не блокирует merge. Его ошибки остаются видимыми как обычный красный

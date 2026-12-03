@@ -337,3 +337,10 @@ final review and final-head docs/linux/macos/windows plus inventory audit remain
 delivery gates before issue143 closure/normal squash merge. No completion claim for
 those pending gates. Evidence: /workspace/scratch/agent-b/143/task-review.md and
 full-release-observation/ (raw+JSON), final-source-sha256.json.
+
+Task C14: complete (2026-12-03). Classify the tree checked out for PR/push in
+the required docs job. Native jobs skip only on a positive documentation-only
+result. Git regression cases cover multiple commits, mixed changes, deletions
+during renames, missing bases and exact root filenames.
+Ruling: use the built-in Git diff and Python standard library. Keep a shallow
+checkout and run all native jobs if the previous tree is unavailable.
