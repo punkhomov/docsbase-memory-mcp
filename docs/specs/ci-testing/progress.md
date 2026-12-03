@@ -346,3 +346,20 @@ Ruling: use the built-in Git diff and Python standard library. Keep a shallow
 checkout and run all native jobs if the previous tree is unavailable.
 Fresh review approved the workflow and classifier. The C14 task index entry
 addresses its minor documentation finding.
+
+Task C15: complete (2026-12-03, #219/#220). The default and configured
+retention tests check the exact newest IDs after each distinct, successful
+Sync. With a 49-row store and a 50-row expectation, the old test passed and
+the corrected test failed as soon as the first receipt was prematurely pruned.
+The Windows failure was an explicit retirement refusal between successive calls.
+
+The Windows pagination fixture failed while indexing 1001 files through the
+blocking client. A local 1 ms indexing-client read timeout reproduced the
+same failure before pagination. With the CLI preparing the fixture, both pages
+passed with that control still in place. The control was removed for delivery.
+Linux cli-full passed 16 lifecycle and 11 MCP docs tests and focused Clippy.
+
+Ruling: keep daemon, timeout and retention policies unchanged. Exercise the
+public pagination limit with the full corpus and a bound client.
+Fresh review: share the existing child guard to reap the daemon on assertion
+failure, and require the last page to include an explicit null cursor.
