@@ -658,3 +658,13 @@ retired pin can select the replacement at the original config scope.
 [Failed weekly backfill](https://github.com/punkhomov/docsbase-memory-mcp/actions/runs/46485270294)
 · [NVIDIA embedding API](https://build.nvidia.com/nvidia/nemotron-3_5-embed-1b/apireference)
 · [OpenRouter embedding API](https://openrouter.ai/docs/api/api-reference/embeddings/submit-an-embedding-request)
+
+
+Ruling: fresh review found that writing new model directories alongside
+the historical pair made gate discovery ambiguous, even when reranking
+failed after writing only vectors. An isolated copy of the real fixture
+tree reproduced that failure. The full recorder now stages each attempt
+under `target/search-bench/recordings/`, validates both identities, and
+publishes the candidate pair for separate review. The regression exercises
+a failed partial capture and a successful capture against the same frozen
+gate inputs.

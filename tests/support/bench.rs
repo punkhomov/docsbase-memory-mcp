@@ -660,7 +660,7 @@ fn format_range(range: &RangeInclusive<usize>) -> String {
     format!("{}..={}", range.start(), range.end())
 }
 
-fn copy_tree(src: &Path, dst: &Path) -> anyhow::Result<()> {
+pub(crate) fn copy_tree(src: &Path, dst: &Path) -> anyhow::Result<()> {
     for entry in std::fs::read_dir(src).with_context(|| format!("list {}", src.display()))? {
         let entry = entry?;
         let target = dst.join(entry.file_name());
@@ -2011,6 +2011,55 @@ pub fn record_fixtures_with(
     };
     write_rerank_fixture(&rr, rerank_out)?;
     Ok(())
+}
+
+/// Records and validates one model pair for review before baseline promotion.
+pub fn record_candidate(
+    checkout: &Path,
+    env: &BenchEnv,
+    cases: &[QueryCase],
+    embedder: &Arc<dyn Embedder>,
+    reranker: &dyn Reranker,
+    rerank_pin: &str,
+) -> anyhow::Result<std::path::PathBuf> {
+    let recordings = checkout.join("target/search-bench/recordings");
+    std::fs::create_dir_all(&recordings)?;
+    let capture = tempfile::Builder::new()
+        .prefix("capture-")
+        .tempdir_in(recordings)?;
+    let candidate = capture.path().join("pending");
+    let vectors_dir = candidate
+        .join("vectors")
+        .join(pin_slug(embedder.model_id()));
+    let rerank_path = candidate
+        .join("rerank")
+        .join(format!("{}.json", pin_slug(rerank_pin)));
+    record_fixtures_with(
+        env,
+        cases,
+        embedder,
+        reranker,
+        rerank_pin,
+        &vectors_dir,
+        &rerank_path,
+    )?;
+    let vectors = VectorFixture::load(&vectors_dir)?;
+    let rerank = RerankFixture::load(&rerank_path)?;
+    anyhow::ensure!(
+        vectors.model_pin == embedder.model_id(),
+        "wrong recorded embedding pin"
+    );
+    anyhow::ensure!(rerank.model_pin == rerank_pin, "wrong recorded rerank pin");
+    println!(
+        "recorded {} document vectors + {} query vectors + {} rerank pools",
+        vectors.vectors.len(),
+        vectors.query_vectors.as_ref().map_or(0, HashMap::len),
+        rerank.pools.len()
+    );
+    let pair = capture.path().join("pair");
+    std::fs::rename(&candidate, &pair)?;
+    let _ = capture.keep();
+    Ok(pair)
 }
 
 fn validate_record_vector(vector: &[f32], dim: usize, role: &str) -> anyhow::Result<()> {

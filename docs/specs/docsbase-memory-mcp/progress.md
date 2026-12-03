@@ -459,3 +459,12 @@ publication race. Only the known contention and create/rewrite races permit
 retry. A separate run configured for an hour injected a write failure into
 one agent while the daemon stayed live. The test failed in 1.42 seconds after
 injection and reported the original filesystem error.
+
+T31-215 review fix (2026-12-03): polling now checks the monotonic deadline
+before starting a synchronous probe and after it returns. This applies to
+binding, index submission and joined job status, marker visibility, daemon
+startup and resource settling. The focused regression first failed when a
+successful response arrived after its budget, then passed with that result
+rejected and zero probes started at expiry. Final 15-second real soak: all
+three tests passed, with 71, 64 and 65 agent revisions and 43 watcher revisions.
+Focused Clippy, soak-file rustfmt and diff checks passed.

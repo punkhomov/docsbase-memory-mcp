@@ -49,9 +49,10 @@ fn openrouter_key() -> Option<String> {
         .filter(|key| !key.trim().is_empty())
 }
 
-/// Records production fixtures for the full frozen corpus (FR-19):
+/// Stages candidate fixtures for the full frozen corpus (FR-19):
 /// vectors for every chunk + query under the embedding pin, rerank pools
-/// for both rerank configs under the rerank pin. Manual, keyed, atomic.
+/// for both rerank configs under the rerank pin. The completed pair is under
+/// `target/search-bench/recordings/` for manual review and promotion.
 /// Run: `OPENROUTER_API_KEY=... cargo test --locked --features
 /// hybrid-remote --test search_bench_live -- --ignored record_fixtures`.
 #[test]
@@ -68,9 +69,9 @@ fn record_full_corpus() -> docsbase_memory::error::Result<()> {
         embed_cfg.model.ends_with(":free") && rerank_cfg.model.ends_with(":free"),
         "the full-corpus recorder expects free OpenRouter default routes"
     );
-    let embed_pin = embedding_model_id(&embed_cfg);
     let rerank_pin = format!("{}/{}", rerank_cfg.provider, rerank_cfg.model);
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/search-bench");
+    let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = checkout.join("tests/fixtures/search-bench");
     let fixtures = support::bench::Fixtures::load(&root).expect("fixtures");
     assert!(
         fixtures.cases.len() >= 120,
@@ -79,38 +80,19 @@ fn record_full_corpus() -> docsbase_memory::error::Result<()> {
     let env = support::bench::build_env(&root.join("corpus"), "record", 60..=85).expect("index");
     let embedder: Arc<dyn Embedder> = Arc::new(OpenRouterEmbedder::new(embed_cfg)?);
     let reranker = OpenRouterReranker::new(rerank_cfg)?;
-    let vectors_dir = root
-        .join("vectors")
-        .join(support::bench::pin_slug(&embed_pin));
-    let rerank_path = root
-        .join("rerank")
-        .join(format!("{}.json", support::bench::pin_slug(&rerank_pin)));
-    support::bench::record_fixtures_with(
+    let capture = support::bench::record_candidate(
+        checkout,
         &env,
         &fixtures.cases,
         &embedder,
         &reranker,
         &rerank_pin,
-        &vectors_dir,
-        &rerank_path,
     )
-    .expect("record");
-    // Reload what was written: the replay path must accept it verbatim.
-    let loaded_vectors = support::bench::VectorFixture::load(&vectors_dir).expect("reload vectors");
-    assert_eq!(loaded_vectors.model_pin, embed_pin);
-    let loaded_rerank = support::bench::RerankFixture::load(&rerank_path).expect("reload rerank");
-    assert_eq!(loaded_rerank.model_pin, rerank_pin);
-    println!(
-        "recorded {} document vectors + {} query vectors + {} rerank pools",
-        loaded_vectors.vectors.len(),
-        loaded_vectors
-            .query_vectors
-            .as_ref()
-            .map_or(0, std::collections::HashMap::len),
-        loaded_rerank.pools.len()
-    );
+    .expect("record candidate fixtures");
+    println!("recorded fixture pair for review at {}", capture.display());
     Ok(())
 }
+
 /// Tiny live smoke: records 5 docs + 2 cases, then replays offline.
 /// Cost is negligible (FR-18 $2 cap).
 #[test]

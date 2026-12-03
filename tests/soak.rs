@@ -86,7 +86,7 @@ impl Env {
             .expect("spawn daemon");
         self.daemon = Some(child);
         assert!(
-            wait_until(Duration::from_secs(10), || {
+            wait_until(Duration::from_secs(10), Duration::from_millis(20), || {
                 platform::exists(&platform::daemon_endpoint(self.cache()))
                     && self.cache().join("state/daemon.json").exists()
             }),
@@ -132,13 +132,20 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) {
     fs::write(path, bytes).expect("write file");
 }
 
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
+/// A synchronous probe can finish after its deadline. Only its completion
+/// time can establish that a successful response met the budget.
+fn wait_until(budget: Duration, interval: Duration, mut condition: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + budget;
     while Instant::now() < deadline {
-        if condition() {
+        let ready = condition();
+        let now = Instant::now();
+        if now >= deadline {
+            return false;
+        }
+        if ready {
             return true;
         }
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(interval.min(deadline - now));
     }
     false
 }
@@ -148,20 +155,21 @@ fn config_busy(err: &Error) -> bool {
 }
 
 fn bind(client: &mut Client, root: &Path) {
-    let deadline = Instant::now() + RETRY_BUDGET;
-    loop {
+    let mut last_error = None;
+    let bound = wait_until(RETRY_BUDGET, RETRY_INTERVAL, || {
         match client.handshake(root) {
-            Ok(()) => return,
+            Ok(()) => true,
             Err(err) if config_busy(&err) => {
-                std::thread::sleep(RETRY_INTERVAL);
-                assert!(
-                    Instant::now() < deadline,
-                    "bind retry budget exhausted: {err}"
-                );
+                last_error = Some(err);
+                false
             }
             Err(err) => panic!("bind session: {err}"),
         }
-    }
+    });
+    assert!(
+        bound,
+        "bind retry budget exhausted; last refusal: {last_error:?}"
+    );
 }
 
 /// Persisted job failures carry the same displayed error as the owning IPC
@@ -194,9 +202,9 @@ fn index_contention(error: &str) -> bool {
 /// Follow a joined job to its terminal state on the same deadline. A watcher
 /// making the revision visible must not hide a failed indexing job.
 fn index_with_retry(client: &mut Client, root: &Path) {
-    let deadline = Instant::now() + RETRY_BUDGET;
     let mut job_id = None;
-    loop {
+    let mut last_response = None;
+    let done = wait_until(RETRY_BUDGET, RETRY_INTERVAL, || {
         let response = match job_id {
             Some(id) => client.call_tool("sync_status", json!({ "job_id": id })),
             None => client.call_tool(
@@ -206,7 +214,7 @@ fn index_with_retry(client: &mut Client, root: &Path) {
         };
         match &response {
             Ok(job) => match job["state"].as_str() {
-                Some("done") => return,
+                Some("done") => return true,
                 Some("queued" | "running") => {
                     job_id = Some(job["job_id"].as_i64().expect("active job id"));
                 }
@@ -218,12 +226,13 @@ fn index_with_retry(client: &mut Client, root: &Path) {
             Err(err) if job_id.is_none() && index_contention(&err.to_string()) => {}
             Err(err) => panic!("index_project or sync_status failed: {err}"),
         }
-        std::thread::sleep(RETRY_INTERVAL);
-        assert!(
-            Instant::now() < deadline,
-            "index retry budget exhausted: {response:?}"
-        );
-    }
+        last_response = Some(response);
+        false
+    });
+    assert!(
+        done,
+        "index retry budget exhausted; last pending response: {last_response:?}"
+    );
 }
 
 /// Successful hits, or `None` while indexing/pending/rebuild state explicitly
@@ -243,14 +252,9 @@ fn search_paths(client: &mut Client, query: &str) -> Option<Vec<String>> {
 }
 
 fn wait_for_marker(client: &mut Client, marker: &str, path: &str, budget: Duration) -> bool {
-    let deadline = Instant::now() + budget;
-    while Instant::now() < deadline {
-        if search_paths(client, marker).is_some_and(|hits| hits.iter().any(|hit| hit == path)) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    false
+    wait_until(budget, RETRY_INTERVAL, || {
+        search_paths(client, marker).is_some_and(|hits| hits.iter().any(|hit| hit == path))
+    })
 }
 
 /// A panic in any participant stops the other loops at their next revision.
@@ -424,20 +428,17 @@ fn watcher_only_freshness(env: &Env) {
 fn settle_growth(env: &Env, baseline: (u64, u64)) {
     let mut admin = env.client();
     admin.handshake_registry().expect("hello");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < deadline {
+    let mut last_counts = None;
+    let settled = wait_until(Duration::from_secs(10), RETRY_INTERVAL, || {
         let status = admin.call_tool("status", json!({})).expect("status");
         let fds = status["fd_count"].as_u64().expect("fds");
         let threads = status["threads"].as_u64().expect("threads");
-        if fds <= baseline.0 + 8 && threads <= baseline.1 + 16 {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    let status = admin.call_tool("status", json!({})).expect("status");
-    panic!(
-        "daemon did not settle: baseline {baseline:?}, final {} fds / {} threads",
-        status["fd_count"], status["threads"]
+        last_counts = Some((fds, threads));
+        fds <= baseline.0 + 8 && threads <= baseline.1 + 16
+    });
+    assert!(
+        settled,
+        "daemon did not settle: baseline {baseline:?}, last fd/thread counts {last_counts:?}"
     );
 }
 
@@ -491,6 +492,18 @@ fn count_markdown(root: &Path) -> usize {
         }
     }
     count
+}
+
+#[test]
+fn polling_rejects_a_late_success_and_skips_expired_attempts() {
+    let budget = Duration::from_millis(25);
+    assert!(!wait_until(budget, RETRY_INTERVAL, || {
+        std::thread::sleep(budget);
+        true
+    }));
+    assert!(!wait_until(Duration::ZERO, RETRY_INTERVAL, || panic!(
+        "expired attempt started"
+    )));
 }
 
 #[test]

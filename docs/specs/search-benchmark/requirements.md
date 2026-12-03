@@ -922,3 +922,11 @@ and accepting new quality measurements require a separate reviewed delta.
 
 The manual provider smoke exercises the normal OpenRouter document and query
 roles, checks their vector widths and norms, and checks a real rerank result.
+
+FR-19 stages each full-corpus recording under a fresh
+`target/search-bench/recordings/capture-*/` directory. After both manifests
+reload with the requested pins, the recorder publishes the complete
+`pair/` directory and prints its path. Provider or validation failures
+discard that attempt. A hard interruption can leave an unpublished
+`pending/` directory. The offline gate continues to read the one reviewed
+pair in `tests/fixtures/search-bench/`.

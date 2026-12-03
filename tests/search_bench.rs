@@ -1691,6 +1691,51 @@ fn record_mode_writes_replayable_fixtures() {
 }
 
 #[test]
+fn candidate_captures_preserve_the_frozen_replay_pair() {
+    let checkout = TempDir::new().unwrap();
+    let frozen = checkout.path().join("tests/fixtures/search-bench");
+    fs::create_dir_all(&frozen).unwrap();
+    support::bench::copy_tree(&bench_root(), &frozen).unwrap();
+    let baseline = support::bench::load_baseline(&frozen.join("baseline.json")).unwrap();
+    tiny_corpus(checkout.path());
+    let env =
+        support::bench::build_env(&checkout.path().join("corpus"), "candidate", 3..=3).unwrap();
+    let embedder: Arc<dyn Embedder> = Arc::new(FailingEmbedder::working(4, 0.0));
+    let reranker = FailingReranker {
+        fail: AtomicBool::new(true),
+    };
+    let capture = || {
+        support::bench::record_candidate(
+            checkout.path(),
+            &env,
+            &[record_case()],
+            &embedder,
+            &reranker,
+            "test/rerank",
+        )
+    };
+
+    // This failure comes after the candidate's vector manifest has been written.
+    let err = capture().expect_err("rerank failure");
+    assert!(err.to_string().contains("injected rerank failure"), "{err}");
+    support::bench::load_gate_inputs(&frozen, &baseline).expect("gate after a partial capture");
+    let recordings = checkout.path().join("target/search-bench/recordings");
+    assert_eq!(fs::read_dir(&recordings).unwrap().count(), 0);
+
+    reranker.fail.store(false, Ordering::SeqCst);
+    let pair = capture().unwrap();
+    assert_eq!(pair.file_name().unwrap(), "pair");
+    assert_eq!(pair.parent().unwrap().parent(), Some(recordings.as_path()));
+    let vectors =
+        support::bench::VectorFixture::load(&pair.join("vectors/test_fake_d4_l2")).unwrap();
+    let scores =
+        support::bench::RerankFixture::load(&pair.join("rerank/test_rerank.json")).unwrap();
+    assert_eq!(vectors.model_pin, embedder.model_id());
+    assert_eq!(scores.model_pin, "test/rerank");
+    support::bench::load_gate_inputs(&frozen, &baseline).expect("gate after a complete capture");
+}
+
+#[test]
 fn record_mode_is_atomic_on_failure() {
     use support::bench::{RerankFixture, VectorFixture};
     let tmp = TempDir::new().expect("tmp");
@@ -2854,21 +2899,8 @@ fn missing_vectors_is_hard_fail() {
 
 /// Copy only inputs; reports and build products never participate in provenance.
 fn gate_fixture_copy() -> TempDir {
-    fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
-        fs::create_dir_all(to).expect("copy directory");
-        for entry in fs::read_dir(from).expect("list inputs") {
-            let entry = entry.expect("input");
-            let path = entry.path();
-            let dest = to.join(entry.file_name());
-            if path.is_dir() {
-                copy_dir(&path, &dest);
-            } else {
-                fs::copy(path, dest).expect("copy input");
-            }
-        }
-    }
     let dir = TempDir::new().expect("fixture copy");
-    copy_dir(&bench_root(), dir.path());
+    support::bench::copy_tree(&bench_root(), dir.path()).expect("copy fixture inputs");
     dir
 }
 
