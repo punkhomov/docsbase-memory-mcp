@@ -24,13 +24,13 @@ pub const PROVIDER_OPENROUTER: &str = "openrouter";
 /// Local fastembed provider (ADR-17, spec hybrid-local).
 pub const PROVIDER_FASTEMBED: &str = "fastembed";
 
-/// Default OpenRouter embedding route (search-benchmark FR-33).
+/// Default `OpenRouter` embedding route (search-benchmark FR-33).
 pub const DEFAULT_EMBEDDING_MODEL: &str = "nvidia/nemotron-3.5-embed-1b:free";
 
 /// Native output width of the default Nemotron 3.5 Embed 1B model.
 pub const DEFAULT_DIMENSIONS: u32 = 2048;
 
-/// Default OpenRouter rerank route (search-benchmark FR-33).
+/// Default `OpenRouter` rerank route (search-benchmark FR-33).
 pub const DEFAULT_RERANK_MODEL: &str = "nvidia/nemotron-3.5-rerank-8b:free";
 
 /// Lowest accepted rerank window (BM25 candidates sent to the provider).

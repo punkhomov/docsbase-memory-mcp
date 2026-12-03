@@ -634,3 +634,27 @@ Ruling: fresh task review flagged a potential hang caused by environmental
 proxy settings in the loopback regression. The test now uses the real
 request validation before any network I/O. Re-review confirmed the finding
 was addressed, with no new Critical or Important findings.
+
+## Delta 2026-12-03 — T25: OpenRouter default rotation (#214)
+
+Task T25: complete (updated the inherited remote routes, cache-key test,
+single-shot CLI probe, recorder provenance and benchmark cost estimates).
+The November 30 backfill returned HTTP 410 for the embedding route. On
+December 3, the old reranker had no listed endpoints. OpenRouter listed
+zero-priced NVIDIA endpoints for both Nemotron 3.5 replacements. The 1B
+embedder's native width is 2048. The keyed smoke now checks both embedding
+roles and reranks a multilingual candidate list. The
+[credentialed smoke](https://github.com/punkhomov/docsbase-memory-mcp/actions/runs/47058105423)
+passed for both routes on December 3.
+
+Ruling: retain the original model identities in the checked-in vectors,
+rerank pools, baseline and T11 quality measurements. Manual recording
+labels new outputs with the model that produced them. The unchanged
+offline benchmark gate passed. Three focused offline regressions failed
+against the old cache key, free-route price list and CLI probe role, then
+passed against the updated implementations. Consumers with an explicit
+retired pin can select the replacement at the original config scope.
+
+[Failed weekly backfill](https://github.com/punkhomov/docsbase-memory-mcp/actions/runs/46485270294)
+· [NVIDIA embedding API](https://build.nvidia.com/nvidia/nemotron-3_5-embed-1b/apireference)
+· [OpenRouter embedding API](https://openrouter.ai/docs/api/api-reference/embeddings/submit-an-embedding-request)

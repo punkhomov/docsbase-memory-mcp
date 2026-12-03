@@ -434,3 +434,19 @@ no-Hello/partial frame и watchdog. Test watchdogs не являются latency
 B. Действительные RED до production edit, GREEN, CLI regressions, Clippy/fmt,
 fresh task/final reviews и четыре required native checks. Без новых crates,
 features/defaults, storage/index/watcher/protocol или timing-budget изменений.
+
+## Delta 2026-12-03 — Concurrent v5 soak (#215)
+
+SC-5 exercises one v5 daemon with three independently binding, writing and
+searching agents and a real file watcher. Binding can retry configuration
+contention. Indexing can retry a busy writer, a sync entering or leaving its
+slot, or a publication overtaken by a file the workload created or rewrote.
+Agents follow joined jobs to their terminal state. Retries share a ten-second
+budget per operation. A completed revision requires a successful search for
+its marker at the expected path. Each participant must complete work.
+
+An unexpected error or a missed freshness deadline stops the four loops so
+the test reports the failure promptly. The hour-long run retains its checks
+for searchable final revisions, document count, watcher-only updates, settled
+file descriptors and threads, admission conflicts, SQLite integrity and reads
+after restart.

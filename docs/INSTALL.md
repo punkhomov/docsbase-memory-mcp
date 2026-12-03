@@ -2,34 +2,35 @@
 
 Supported: **Linux x86_64**, **Windows x64** and **macOS 12+ (Apple
 Silicon)**. Intel Macs and universal binaries are out of scope for v1.
-Alpha version: `0.1.0-alpha.5` (`v0.1.0-alpha.5` tag).
+Alpha version: `0.1.0-alpha.6` (`v0.1.0-alpha.6` tag).
 
 ## Option A — script (recommended)
 
 Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/punkhomov/docsbase-memory-mcp/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/punkhomov/docsbase-memory-mcp/main/install.sh | DOCSBASE_CHANNEL=prerelease sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
+$env:DOCSBASE_CHANNEL = "prerelease"
 irm https://raw.githubusercontent.com/punkhomov/docsbase-memory-mcp/main/install.ps1 | iex
 ```
 
 macOS (Apple Silicon; same `install.sh`, stock `curl`/`tar`/`shasum`):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/punkhomov/docsbase-memory-mcp/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/punkhomov/docsbase-memory-mcp/main/install.sh | DOCSBASE_CHANNEL=prerelease sh
 ```
 
 What the script does:
 
 1. Resolves the version (`DOCSBASE_VERSION` env or latest GitHub Release).
 2. Downloads the asset for your OS/arch
-   (`docsbase-linux-x86_64.tar.gz` / `docsbase-windows-x86_64.zip` /
-   `docsbase-macos-aarch64.tar.gz`).
+   (`docsbase-<version>-linux-x86_64.tar.gz` / `docsbase-<version>-windows-x86_64.zip` /
+   `docsbase-<version>-macos-aarch64.tar.gz`).
 3. Verifies `sha256sum` against the published `.sha256` file. This is an
    integrity check (truncated/corrupt download); the checksum ships in the
    same release as the asset, so it is not a security boundary. For
@@ -55,11 +56,11 @@ $env:DOCSBASE_CHANNEL = "prerelease"; iex (irm .../install.ps1)
 `DOCSBASE_VERSION` pins an exact tag and overrides the channel:
 
 ```sh
-DOCSBASE_VERSION=v0.1.0-alpha.5 sh install.sh
+DOCSBASE_VERSION=v0.1.0-alpha.6 sh install.sh
 ```
 
 ```powershell
-$env:DOCSBASE_VERSION = "v0.1.0-alpha.5"; iex (irm .../install.ps1)
+$env:DOCSBASE_VERSION = "v0.1.0-alpha.6"; iex (irm .../install.ps1)
 ```
 
 ## Option B — Cargo
@@ -120,7 +121,7 @@ docsbase install
 docsbase update              # latest release; no-op when already current
 docsbase update --check      # only report whether an update exists
 docsbase update --force      # reinstall the current version
-docsbase update --version v0.1.0-alpha.5   # pin a release tag
+docsbase update --version v0.1.0-alpha.6   # pin a release tag
 ```
 
 `docsbase update` downloads the release asset for your platform, verifies
@@ -170,9 +171,7 @@ For a full source build use `cargo build --release --locked --features cli-full`
 (or `cargo release-static --locked` on Linux). A plain Cargo build retains
 the lean dependency set.
 
-The published `v0.1.0-alpha.5` assets predate this correction and omit both
-provider implementations and the Web panel; installed copies require a corrected release or a
-source rebuild to use them.
+Upgrade alpha.5 to use the bundled providers and Web panel.
 
 
 ## Local Web panel

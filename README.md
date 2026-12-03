@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![MSRV 1.100.0](https://img.shields.io/badge/MSRV-1.100.0-blue.svg)](rust-toolchain.toml)
 
-> **Alpha:** current version [`0.1.0-alpha.5`](CHANGELOG.md). Breaking changes
+> **Alpha:** current version [`0.1.0-alpha.6`](CHANGELOG.md). Breaking changes
 > are expected before `0.1.0`. Git tag `v<version>` always equals
 > `version` in `Cargo.toml`.
 >
@@ -39,8 +39,7 @@ Official release binaries include both local and remote providers (`cli-full`).
 For a full CLI built from source, use `cargo build --release --features cli-full`;
 plain Cargo builds retain the lean dependency set. Provider use remains opt-in
 through configuration, and local models/ONNX Runtime are provisioned separately.
-The already published alpha.5 assets omit these providers and the Web panel; use a full source build
-until a corrected release is available.
+The Web panel is embedded in the release binary.
 
 ## Quickstart (5 minutes)
 
@@ -125,7 +124,7 @@ curl -fsSL https://raw.githubusercontent.com/punkhomov/docsbase-memory-mcp/main/
 
 Installs to `~/.local/bin` (override with `DOCSBASE_BIN_DIR`), verifies
 `sha256`, and registers the binary (`docsbase install`). Pin a version with
-`DOCSBASE_VERSION=v0.1.0-alpha.5`.
+`DOCSBASE_VERSION=v0.1.0-alpha.6`.
 
 ### Windows x64 (PowerShell)
 
@@ -176,7 +175,7 @@ provenance with `gh attestation verify`, put the binary on `PATH`, then run
 ### Updates and verification
 
 `docsbase update` checks the latest release, verifies it, and replaces the
-binary (pin with `docsbase update --version v0.1.0-alpha.5`). Every release
+binary (pin with `docsbase update --version v0.1.0-alpha.6`). Every release
 ships `sha256sum` files, an SBOM, and SLSA build provenance (Sigstore).
 
 ## CLI reference (short)

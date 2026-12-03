@@ -1,9 +1,8 @@
 # Local Web panel
 
-The next official `cli-full` release includes a read-only local panel.
-The published alpha.5 release predates this feature; build this branch from source
-until the next release is published. It needs no
-Node.js, CDN, account or internet connection to load its interface.
+The official CLI includes a read-only local panel starting with alpha.6. The
+binary serves its embedded interface offline. Node.js is only needed when
+building the frontend from source.
 
 ```sh
 docsbase web --open

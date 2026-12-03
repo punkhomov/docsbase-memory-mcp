@@ -26,6 +26,7 @@ use docsbase_memory::store::DB_FILE;
 const DEFAULT_SOAK_SECS: u64 = 3_600;
 const AGENTS: usize = 3;
 const RETRY_BUDGET: Duration = Duration::from_secs(10);
+const RETRY_INTERVAL: Duration = Duration::from_millis(100);
 const CONFIG_BUSY: &str =
     "project configuration is busy; retry after the current index operation or reload settles";
 const FRESHNESS_BUDGET: Duration = Duration::from_secs(5);
@@ -151,8 +152,12 @@ fn bind(client: &mut Client, root: &Path) {
     loop {
         match client.handshake(root) {
             Ok(()) => return,
-            Err(err) if config_busy(&err) && Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(100));
+            Err(err) if config_busy(&err) => {
+                std::thread::sleep(RETRY_INTERVAL);
+                assert!(
+                    Instant::now() < deadline,
+                    "bind retry budget exhausted: {err}"
+                );
             }
             Err(err) => panic!("bind session: {err}"),
         }
@@ -213,11 +218,11 @@ fn index_with_retry(client: &mut Client, root: &Path) {
             Err(err) if job_id.is_none() && index_contention(&err.to_string()) => {}
             Err(err) => panic!("index_project or sync_status failed: {err}"),
         }
+        std::thread::sleep(RETRY_INTERVAL);
         assert!(
             Instant::now() < deadline,
             "index retry budget exhausted: {response:?}"
         );
-        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
@@ -250,16 +255,18 @@ fn wait_for_marker(client: &mut Client, marker: &str, path: &str, budget: Durati
 
 /// A panic in any participant stops the other loops at their next revision.
 /// Scoped threads finish their current bounded operation before fixture teardown.
-struct StopOnExit<'a>(&'a AtomicBool);
+struct StopOnPanic<'a>(&'a AtomicBool);
 
-impl Drop for StopOnExit<'_> {
+impl Drop for StopOnPanic<'_> {
     fn drop(&mut self) {
-        self.0.store(true, Ordering::Relaxed);
+        if std::thread::panicking() {
+            self.0.store(true, Ordering::Relaxed);
+        }
     }
 }
 
 fn run_agent(env: &Env, agent: usize, deadline: Instant, stopped: &AtomicBool) -> usize {
-    let _stop = StopOnExit(stopped);
+    let _stop = StopOnPanic(stopped);
     let root = env.root();
     let mut client = env.client();
     bind(&mut client, root);
@@ -285,7 +292,7 @@ fn run_agent(env: &Env, agent: usize, deadline: Instant, stopped: &AtomicBool) -
 }
 
 fn run_watcher(env: &Env, deadline: Instant, stopped: &AtomicBool) -> usize {
-    let _stop = StopOnExit(stopped);
+    let _stop = StopOnPanic(stopped);
     let mut watcher_client = env.client();
     bind(&mut watcher_client, env.root());
     let mut revision = 0_usize;

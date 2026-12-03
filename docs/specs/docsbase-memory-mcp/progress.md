@@ -444,3 +444,18 @@ T56 fresh task review: Spec PASS / Quality APPROVED, no Critical/Important.
 Minor M1 addressed: design now records executed Linux cleanup3/3 GREEN while
 keeping native Windows/macOS execution pending. Documentation only; product
 and fixture bytes remain frozen at tested implementation553793b.
+
+Task T31-215: complete (2026-12-03, three-agent v5 catalog soak). The original
+harness reproduced the concurrent bind and sync admission failures locally.
+The corrected harness followed joined jobs through terminal status and passed
+a 120-second run with 457, 467 and 446 searchable agent revisions and 318
+watcher revisions. A 15-second check of the final patch passed both soak tests
+(77, 66 and 61 agent revisions, 42 watcher revisions), including consistency,
+watcher-only freshness, resource settling, SQLite integrity and restart.
+Focused Clippy and formatting passed.
+
+Ruling: the owning RPC and a joining agent's recorded job can report the same
+publication race. Only the known contention and create/rewrite races permit
+retry. A separate run configured for an hour injected a write failure into
+one agent while the daemon stayed live. The test failed in 1.42 seconds after
+injection and reported the original filesystem error.
