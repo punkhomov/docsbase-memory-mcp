@@ -89,8 +89,8 @@ section into `AGENTS.md`/`CLAUDE.md` and from installing skills under
 Search-benchmark gate policy (DELTA-3): the gate test
 (`metrics_match_baseline`) runs inside the required `linux` CI job — a red
 gate is a red `linux` check, which branch protection blocks from merging.
-Overriding a red gate needs an explicit human override recorded in the PR
-(merging stays a human act in any case). The gate answers "worse or better",
+Overriding a red gate needs an explicit human override recorded in the PR.
+The gate answers "worse or better",
 not "perfect": trap at rank 1 or missing expected = fail; everything else
 is diagnostics. Live runs are advisory (weekly + manual dispatch only),
 never per-PR CI.
@@ -122,9 +122,16 @@ Accept snapshots/baseline only as a deliberate, reviewed delta (see below).
   `minor (deferred)` in the ledger.
 - Ledger: append `Task <ID>: complete (...)` plus `Ruling:` / `minor` lines to
   `progress.md` with each task commit.
-- **Merging is a human action.** Agents prepare a PR (ready for review, green
-  checks, reviewed) and stop; never run `gh pr merge` or any other merge
-  mechanism, even when the work looks finished. The human merges explicitly.
+- **In machine mode, the agent owns routine PRs through merge.** Complete
+  the fresh subagent review, handle its findings as described above, wait for
+  required checks to pass, then squash-merge the PR and continue. A request to work autonomously or to keep going until blocked
+  authorizes this flow without a separate merge confirmation.
+- **Ask for human review** when the user requests it, the PR makes an unusual
+  change such as vendoring upstream code or adding a new dependency, or a
+  concrete doubt remains about whether the change is worthwhile or correct.
+  Agree on new dependencies before implementation and follow the crate ADR
+  rule above. Explain what needs judgment and wait for human review before
+  merging. Once approved, the agent can merge after the required checks pass.
 - Exemplar to copy: `docs/specs/search-quality/` (SQ1–SQ18).
 
 ## Gotchas (paid for in review cycles)
