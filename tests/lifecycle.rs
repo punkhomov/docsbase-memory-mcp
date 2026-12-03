@@ -25,15 +25,17 @@ struct Env {
     cache: TempDir,
 }
 
+struct ChildGuard(std::process::Child);
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 #[test]
 fn owner_connection_limit_is_enforced_by_the_accept_loop() {
-    struct ChildGuard(std::process::Child);
-    impl Drop for ChildGuard {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
     let env = Env::new();
     let config = TempDir::new().unwrap();
     fs::write(
@@ -501,10 +503,12 @@ fn assert_sync_history(config_version: Option<u8>, keep: usize, job_count: usize
     };
     let indexed = command().arg("index").arg(project.path()).output().unwrap();
     assert!(indexed.status.success(), "{config_version:?}: {indexed:?}");
-    let mut daemon = command()
-        .args(["serve", "--detached", "--grace-ms", "10000"])
-        .spawn()
-        .unwrap();
+    let mut daemon = ChildGuard(
+        command()
+            .args(["serve", "--detached", "--grace-ms", "10000"])
+            .spawn()
+            .unwrap(),
+    );
     assert!(wait_until(Duration::from_secs(10), || env.endpoint_up()));
     let mut client = Client::connect(&env.transport, env.cache()).unwrap();
     client.handshake(project.path()).unwrap();
@@ -542,7 +546,7 @@ fn assert_sync_history(config_version: Option<u8>, keep: usize, job_count: usize
 
     drop(client);
     env.stop();
-    assert!(daemon.wait().unwrap().success());
+    assert!(daemon.0.wait().unwrap().success());
 }
 
 fn complete_next_sync(client: &mut Client, previous: Option<i64>) -> i64 {

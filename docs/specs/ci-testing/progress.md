@@ -361,3 +361,5 @@ Linux cli-full passed 16 lifecycle and 11 MCP docs tests and focused Clippy.
 
 Ruling: keep daemon, timeout and retention policies unchanged. Exercise the
 public pagination limit with the full corpus and a bound client.
+Fresh review: share the existing child guard to reap the daemon on assertion
+failure, and require the last page to include an explicit null cursor.

@@ -472,7 +472,7 @@ fn list_docs_limit_is_clamped() {
     assert_eq!(cursor, format!("d/{:04}.md", MAX_HITS - 1));
     let second = page(&mut client, 10, Some(cursor));
     assert_eq!(paths_of(&second), [format!("d/{MAX_HITS:04}.md")]);
-    assert!(second["next_cursor"].is_null(), "unexpected page: {second}");
+    assert_eq!(second.get("next_cursor"), Some(&Value::Null), "{second}");
 }
 
 #[test]
