@@ -667,7 +667,7 @@ rationale в ledger (DELTA-1).
 - FR-14(a) читается через новый FR-10. Остальные пункты FR-14 без изменений.
 - Политика гейта: вердикт — required `linux` check (гейт-тест падает
   громко внутри него, причина в отчёте); мерж при красном гейте — только явным override ревьюера,
-  зафиксированным в PR (как и сам мерж — действие человека). Benchmark
+  зафиксированным в PR. Порядок слияния уточнён в DELTA-3a ниже. Benchmark
   отвечает «стало хуже или лучше», а не сертифицирует совершенство.
 - Исправленная известная ловушка требует перезаписи baseline (`regenerate`,
   FR-15): вылеченный кейс проходит как fixed, но known-запись остаётся до
@@ -930,3 +930,9 @@ reload with the requested pins, the recorder publishes the complete
 discard that attempt. A hard interruption can leave an unpublished
 `pending/` directory. The offline gate continues to read the one reviewed
 pair in `tests/fixtures/search-bench/`.
+
+## Delta 2026-12-03 — DELTA-3a. Ручное ревью и слияние PR
+
+Исключение для красного benchmark-гейта требует явного решения человека,
+зафиксированного в PR. При зелёных обязательных проверках действует порядок
+слияния и ручного ревью из [AGENTS.md](../../../AGENTS.md#process-machine-mode).
