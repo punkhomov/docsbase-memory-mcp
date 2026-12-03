@@ -24,20 +24,14 @@ pub const PROVIDER_OPENROUTER: &str = "openrouter";
 /// Local fastembed provider (ADR-17, spec hybrid-local).
 pub const PROVIDER_FASTEMBED: &str = "fastembed";
 
-/// Default embedding model (FR-33): the free Nemotron route. Pilot T11
-/// showed parity or better vs paid qwen-8b on the benchmark probe
-/// (Rrf 18 vs 15 hits / 0.594 vs 0.512 nDCG on 20 queries). Paid routes
-/// stay available via explicit `models use`.
-pub const DEFAULT_EMBEDDING_MODEL: &str = "nvidia/nemotron-3-embed-1b:free";
+/// Default OpenRouter embedding route (search-benchmark FR-33).
+pub const DEFAULT_EMBEDDING_MODEL: &str = "nvidia/nemotron-3.5-embed-1b:free";
 
-/// Default dimensions: the model's fixed native width (no MRL truncation;
-/// other widths are rejected by the provider with HTTP 400).
+/// Native output width of the default Nemotron 3.5 Embed 1B model.
 pub const DEFAULT_DIMENSIONS: u32 = 2048;
 
-/// Default rerank model (FR-33): the free Nemotron route. Pilot T11 showed
-/// 6/6 top-1 agreement with cohere on probe queries; paid routes stay
-/// available via explicit `models use`.
-pub const DEFAULT_RERANK_MODEL: &str = "nvidia/llama-nemotron-rerank-vl-1b-v2:free";
+/// Default OpenRouter rerank route (search-benchmark FR-33).
+pub const DEFAULT_RERANK_MODEL: &str = "nvidia/nemotron-3.5-rerank-8b:free";
 
 /// Lowest accepted rerank window (BM25 candidates sent to the provider).
 pub const MIN_RERANK_WINDOW: u32 = 10;

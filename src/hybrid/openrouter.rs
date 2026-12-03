@@ -790,7 +790,7 @@ pub(crate) fn probe_embedding_with(
         "model": model,
         "input": ["docsbase probe"],
         "dimensions": dims,
-        "input_type": "document",
+        "input_type": INPUT_TYPE_DOCUMENT,
     });
     let body = serde_json::to_string(&request)
         .map_err(|err| Error::internal_with_source("encode probe embed", err))?;

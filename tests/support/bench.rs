@@ -3580,19 +3580,22 @@ pub struct LiveUsage {
 #[allow(clippy::cast_precision_loss)]
 #[must_use]
 pub fn estimate_cost_usd(model_pin: &str, usage: &LiveUsage) -> Option<f64> {
-    // Embedding models are priced per million prompt tokens ...
-    if model_pin.contains("nemotron-3-embed-1b:free") {
+    // Check the exact free routes, including the historical fixture pins.
+    let route = model_pin.split('@').next()?;
+    if matches!(
+        route,
+        "openrouter/nvidia/nemotron-3.5-embed-1b:free"
+            | "openrouter/nvidia/nemotron-3.5-rerank-8b:free"
+            | "openrouter/nvidia/nemotron-3-embed-1b:free"
+            | "openrouter/nvidia/llama-nemotron-rerank-vl-1b-v2:free"
+    ) {
         return Some(0.0);
     }
+    // Embedding models are priced per million prompt tokens ...
     if model_pin.contains("qwen/qwen3-embedding-8b") {
         return Some(usage.prompt_tokens as f64 / 1_000_000.0 * 0.01);
     }
     // ... rerank models per call.
-    // Rerank models are priced per call; only the free route is $0 —
-    // a paid `nemotron-rerank` id must not match the free arm.
-    if model_pin.contains("nemotron-rerank") && model_pin.contains(":free") {
-        return Some(0.0);
-    }
     if model_pin.contains("cohere/rerank") {
         return Some(usage.calls as f64 * 0.001);
     }

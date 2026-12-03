@@ -64,16 +64,12 @@ fn record_fixtures() {
 fn record_full_corpus() -> docsbase_memory::error::Result<()> {
     let embed_cfg = EmbeddingCfg::default();
     let rerank_cfg = RerankerCfg::default();
+    assert!(
+        embed_cfg.model.ends_with(":free") && rerank_cfg.model.ends_with(":free"),
+        "the full-corpus recorder expects free OpenRouter default routes"
+    );
     let embed_pin = embedding_model_id(&embed_cfg);
-    assert_eq!(
-        embed_pin,
-        "openrouter/nvidia/nemotron-3-embed-1b:free@d2048@l2"
-    );
     let rerank_pin = format!("{}/{}", rerank_cfg.provider, rerank_cfg.model);
-    assert_eq!(
-        rerank_pin,
-        "openrouter/nvidia/llama-nemotron-rerank-vl-1b-v2:free"
-    );
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/search-bench");
     let fixtures = support::bench::Fixtures::load(&root).expect("fixtures");
     assert!(
@@ -158,7 +154,9 @@ fn record_smoke_corpus() -> docsbase_memory::error::Result<()> {
         })
         .collect::<Vec<_>>();
     let embedder: Arc<dyn Embedder> = Arc::new(OpenRouterEmbedder::new(EmbeddingCfg::default())?);
-    let reranker = OpenRouterReranker::new(RerankerCfg::default())?;
+    let rerank_cfg = RerankerCfg::default();
+    let rerank_pin = format!("{}/{}", rerank_cfg.provider, rerank_cfg.model);
+    let reranker = OpenRouterReranker::new(rerank_cfg)?;
     let vectors_dir = tmp.path().join("vectors");
     let rerank_path = tmp.path().join("rerank.json");
     support::bench::record_fixtures_with(
@@ -166,7 +164,7 @@ fn record_smoke_corpus() -> docsbase_memory::error::Result<()> {
         &cases,
         &embedder,
         &reranker,
-        "openrouter/nvidia/llama-nemotron-rerank-vl-1b-v2:free",
+        &rerank_pin,
         &vectors_dir,
         &rerank_path,
     )
@@ -174,10 +172,8 @@ fn record_smoke_corpus() -> docsbase_memory::error::Result<()> {
     // Reload from disk and replay fully offline.
     let loaded_vectors = support::bench::VectorFixture::load(&vectors_dir).expect("load vectors");
     let loaded_rerank = support::bench::RerankFixture::load(&rerank_path).expect("load rerank");
-    assert_eq!(
-        loaded_vectors.model_pin,
-        "openrouter/nvidia/nemotron-3-embed-1b:free@d2048@l2"
-    );
+    assert_eq!(loaded_vectors.model_pin, embedder.model_id());
+    assert_eq!(loaded_rerank.model_pin, rerank_pin);
     let replay_embedder = support::bench::ReplayEmbedder {
         pin: loaded_vectors.model_pin.clone(),
         fixture: Arc::new(loaded_vectors),
@@ -326,6 +322,13 @@ fn live_cost_math() {
         Some(0.0)
     );
     assert_eq!(
+        estimate_cost_usd(
+            "openrouter/nvidia/nemotron-3.5-embed-1b:free@d2048@l2",
+            &usage
+        ),
+        Some(0.0)
+    );
+    assert_eq!(
         estimate_cost_usd("openrouter/qwen/qwen3-embedding-8b@d1024@l2", &usage),
         Some(0.01)
     );
@@ -340,6 +343,17 @@ fn live_cost_math() {
             &rerank_usage
         ),
         Some(0.0)
+    );
+    assert_eq!(
+        estimate_cost_usd(
+            "openrouter/nvidia/nemotron-3.5-rerank-8b:free",
+            &rerank_usage
+        ),
+        Some(0.0)
+    );
+    assert_eq!(
+        estimate_cost_usd("openrouter/nvidia/nemotron-3.5-rerank-8b", &rerank_usage),
+        None
     );
     assert_eq!(
         estimate_cost_usd("openrouter/cohere/rerank-v3.5", &rerank_usage),

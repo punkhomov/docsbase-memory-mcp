@@ -34,7 +34,7 @@ pub enum Task {
 ///
 /// The provider is the segment before the **first** `/`; the model is the rest,
 /// verbatim — remote model ids contain `/` themselves
-/// (`openrouter/nvidia/nemotron-3-embed-1b:free`).
+/// (`openrouter/nvidia/nemotron-3.5-embed-1b:free`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModelAddress<'a> {
     provider: &'a str,
@@ -945,13 +945,13 @@ mod tests {
 
     #[test]
     fn model_address_splits_at_the_first_slash() {
-        let addr = ModelAddress::parse("openrouter/nvidia/nemotron-3-embed-1b:free")
+        let addr = ModelAddress::parse("openrouter/nvidia/nemotron-3.5-embed-1b:free")
             .expect("remote address");
         assert_eq!(addr.provider(), PROVIDER_OPENROUTER);
-        assert_eq!(addr.model(), "nvidia/nemotron-3-embed-1b:free");
+        assert_eq!(addr.model(), "nvidia/nemotron-3.5-embed-1b:free");
         assert_eq!(
             addr.to_string(),
-            "openrouter/nvidia/nemotron-3-embed-1b:free"
+            "openrouter/nvidia/nemotron-3.5-embed-1b:free"
         );
 
         let local = ModelAddress::parse("fastembed/bge-small-en-v1.5").expect("local address");
