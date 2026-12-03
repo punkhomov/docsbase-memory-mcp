@@ -344,3 +344,5 @@ result. Git regression cases cover multiple commits, mixed changes, deletions
 during renames, missing bases and exact root filenames.
 Ruling: use the built-in Git diff and Python standard library. Keep a shallow
 checkout and run all native jobs if the previous tree is unavailable.
+Fresh review approved the workflow and classifier. The C14 task index entry
+addresses its minor documentation finding.

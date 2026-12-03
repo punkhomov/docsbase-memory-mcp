@@ -181,3 +181,8 @@ Before observer implementation, capture exact-count 4 sensitivity RED in
 hybrid_jobs with the old shared fixture. Give that control a fresh indexed
 fixture of the same corpus/policy and keep the stronger assertion for GREEN.
 This retains actual fake Embedder execution; no other test semantics change.
+
+## Delta 2026-12-03 — C14. Условный запуск нативных проверок
+
+- [x] **C14 (FR-43, SC-17).** Определять область изменений в job `docs` и
+  пропускать нативные jobs только при подтверждённом изменении документации.

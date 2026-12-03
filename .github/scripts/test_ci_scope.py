@@ -30,7 +30,7 @@ class NativeChecks(unittest.TestCase):
 
     def classify(self, base):
         return subprocess.check_output(
-            [sys.executable, CLASSIFIER, base], cwd=self.root, text=True
+            [sys.executable, CLASSIFIER, base], cwd=self.root, text=True, stderr=subprocess.PIPE
         ).strip()
 
     def test_documentation_across_commits(self):
