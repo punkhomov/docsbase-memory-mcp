@@ -3177,8 +3177,7 @@ fn metrics_match_baseline() {
         if let Some(fixture) = &replay.vectors {
             support::bench::preload_vectors(&env, fixture).expect("preload");
         }
-        let stages =
-            support::bench::stages_for(cfg, replay.embedder.clone(), replay.reranker.clone());
+        let stages = replay.stages_for(cfg);
         let (run, lat) =
             support::bench::run_config_timed(&env, &fixtures.cases, cfg, &stages).expect("run");
         runs.push((cfg, run, lat));

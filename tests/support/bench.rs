@@ -3228,8 +3228,18 @@ pub fn pin_slug(pin: &str) -> String {
 /// silently degrades `Rrf` to `Bm25` — hence the explicit field.
 pub struct ReplaySet {
     pub embedder: Option<Arc<dyn Embedder>>,
-    pub reranker: Option<Arc<dyn Reranker>>,
+    pub reranker: Option<Arc<ReplayReranker>>,
     pub vectors: Option<VectorFixture>,
+}
+
+impl ReplaySet {
+    pub fn stages_for(&self, config: ConfigId) -> HybridStages {
+        let reranker = self
+            .reranker
+            .as_ref()
+            .map(|r| r.clone() as Arc<dyn Reranker>);
+        stages_for(config, self.embedder.clone(), reranker)
+    }
 }
 
 /// Loads replay stages for the pins declared in the baseline (FR-5, FR-21).
@@ -3239,7 +3249,7 @@ pub struct ReplaySet {
 /// Bails on missing/invalid fixtures or unparsable pins.
 pub fn replay_stages(root: &std::path::Path, baseline: &Baseline) -> anyhow::Result<ReplaySet> {
     let mut embedder: Option<Arc<dyn Embedder>> = None;
-    let mut reranker: Option<Arc<dyn Reranker>> = None;
+    let mut reranker = None;
     let mut vectors: Option<VectorFixture> = None;
     for pin in &baseline.model_pins {
         match parse_model_pin(pin)? {
@@ -3387,7 +3397,6 @@ pub fn regenerate_from_fixtures(
         known_failures: Vec::new(),
     };
     let replay = replay_stages(root, &pseudo)?;
-    let (embedder, reranker) = (replay.embedder, replay.reranker);
     let started = std::time::Instant::now();
     let env = build_env(&root.join("corpus"), "baseline", 60..=85).context("index corpus")?;
     // Chunk vectors live on disk: without the preload every dense config
@@ -3403,7 +3412,7 @@ pub fn regenerate_from_fixtures(
         ConfigId::Rrf,
         ConfigId::RrfRerank,
     ] {
-        let stages = stages_for(cfg, embedder.clone(), reranker.clone());
+        let stages = replay.stages_for(cfg);
         let (run, latencies) = run_config_timed(&env, &fixtures.cases, cfg, &stages)?;
         runs.push((cfg, run, latencies));
     }

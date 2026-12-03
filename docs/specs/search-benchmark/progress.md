@@ -668,3 +668,10 @@ under `target/search-bench/recordings/`, validates both identities, and
 publishes the candidate pair for separate review. The regression exercises
 a failed partial capture and a successful capture against the same frozen
 gate inputs.
+
+Ruling: after rotation, the frozen #71 census attempted to open rerank
+scores for the runtime default. The frozen test and manual census now
+verify all observed pools against the same baseline-validated rerank
+fixture that supplied the report and pool-key identities. The offline
+preflight still describes new inputs for the current default model pair.
+The factorial matrix uses its explicitly supplied stage identities.
