@@ -370,11 +370,7 @@ pub fn run_external(
                     .context("dense replay vectors required")?,
             )?;
         }
-        let stages = bench::stages_for(
-            *cfg,
-            replay.stages.embedder.clone(),
-            replay.stages.reranker.clone(),
-        );
+        let stages = replay.stages.stages_for(*cfg);
         let (cases, times) = execution::run(&env, dataset, &stages, options.query_mode)?;
         let summary = metrics::summarize(&cases);
         quality.insert(*cfg, ExternalConfig { cases, summary });

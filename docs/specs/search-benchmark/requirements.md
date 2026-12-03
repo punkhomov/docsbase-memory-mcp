@@ -909,3 +909,24 @@ and the same pacing timeline across document/query methods. No live run.
   различает method calls и неизвестные wire requests; quality/tokens/cost
   null. Fake scores не измеряют качество моделей. Rust1.88/default/cli-full,
   unchanged gate, fmt/Clippy, fresh reviews и native CI; #71 остаётся открытым.
+
+## Delta 2026-12-03 — T25: OpenRouter default rotation (#214)
+
+FR-33 selects `nvidia/nemotron-3.5-embed-1b:free` at its native 2048
+dimensions with L2 normalization and `nvidia/nemotron-3.5-rerank-8b:free`.
+The explicit pin and cache identity rules of FR-25 also apply across this
+rotation. The live recorder uses the actual provider/model identities for
+its output paths and metadata. Offline quality and T11 measurements remain
+attributed to the pins in the checked-in baseline. Replacing those recordings
+and accepting new quality measurements require a separate reviewed delta.
+
+The manual provider smoke exercises the normal OpenRouter document and query
+roles, checks their vector widths and norms, and checks a real rerank result.
+
+FR-19 stages each full-corpus recording under a fresh
+`target/search-bench/recordings/capture-*/` directory. After both manifests
+reload with the requested pins, the recorder publishes the complete
+`pair/` directory and prints its path. Provider or validation failures
+discard that attempt. A hard interruption can leave an unpublished
+`pending/` directory. The offline gate continues to read the one reviewed
+pair in `tests/fixtures/search-bench/`.

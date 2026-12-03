@@ -57,8 +57,8 @@ Literal retrieval defaults в `parse_search_args` и CLI — один будущ
 | ID | Текущее значение / источник | Owner; scope | Validation / последствия |
 |---|---|---|---|
 | I23 | hybrid=false; table enabled=true; ranking=lexical | hybrid stages; P | bool/enum, RRF требует embedding; I/R |
-| I24 | OpenRouter embed `nvidia/nemotron-3-embed-1b:free`, dimensions2048, normalize=true | provider stage; P/Pr | provider/model-supported dim; V/Q/A |
-| I25 | OpenRouter rerank `nvidia/llama-nemotron-rerank-vl-1b-v2:free`; window50, min10/max100 | rerank; P/Pr | enum/model/window within qualified domain; I/R, не document V |
+| I24 | OpenRouter embed `nvidia/nemotron-3.5-embed-1b:free`, dimensions2048, normalize=true | provider stage; P/Pr | provider/model-supported dim; V/Q/A |
+| I25 | OpenRouter rerank `nvidia/nemotron-3.5-rerank-8b:free`; window50, min10/max100 | rerank; P/Pr | enum/model/window within qualified domain; I/R, не document V |
 | I26 | providers.enabled=true, отдельные runtime_path/model choices | provider registry; M/Pr | feature/resource admission; I; paths не являются vector recipe |
 | I27 | CacheLimits.max_entries=1000000, max_bytes=1GiB; `[hybrid.cache]` задаёт лишь bytes | vector store; legacy P policy на общем DB, target D | >0; R/E, не V; v2 ownership только explicit migration |
 | I28 | DenseCacheLimits: max_vectors1000000, resident1536MiB, max_projects8 | dense cache; D + P threshold | >0, byte accounting всех живых builds/entries; R/E/drain |

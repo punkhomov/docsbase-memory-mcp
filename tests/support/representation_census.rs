@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
 use docsbase_memory::daemon::tools::search_docs_with;
-use docsbase_memory::hybrid::{Reranker, config::RerankerCfg, dense::DenseCache};
+use docsbase_memory::hybrid::{Reranker, dense::DenseCache};
 use docsbase_memory::index::tantivy_index::chunk_id_parts;
 use serde_json::{Value, json};
 
@@ -50,19 +50,25 @@ pub fn collect_candidates(
     env: &BenchEnv,
     cases: &[QueryCase],
     vectors: &VectorFixture,
+    rerank_pin: &str,
     corpus_hash: &str,
     revision: &str,
 ) -> anyhow::Result<Value> {
     validate_vectors(cases, vectors)?;
-    let rerank = RerankerCfg::default();
-    let rerank_pin = format!("{}/{}", rerank.provider, rerank.model);
+    anyhow::ensure!(
+        matches!(
+            bench::parse_model_pin(rerank_pin)?,
+            bench::ModelPin::Rerank { .. }
+        ),
+        "census needs a rerank pin"
+    );
     let mut plan = prepare_with_pins(
         env,
         cases,
         corpus_hash,
         revision,
         &vectors.model_pin,
-        &rerank_pin,
+        rerank_pin,
     )?;
     let chunks: BTreeMap<_, _> = plan["chunks"]
         .as_array()
@@ -122,13 +128,7 @@ pub fn collect_candidates(
                 .map_err(|_| anyhow::anyhow!("census capture poisoned"))?
                 .take();
             pools.push(resolve_pool(
-                case,
-                cfg,
-                &response,
-                observed,
-                &paths,
-                &chunks,
-                &rerank_pin,
+                case, cfg, &response, observed, &paths, &chunks, rerank_pin,
             )?);
         }
     }

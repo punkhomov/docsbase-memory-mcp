@@ -12,6 +12,14 @@ on:
     # Weekly, Monday 06:00 UTC — after the OpenRouter free-tier daily reset.
     - cron: "0 6 * * 1"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Live provider check
+        type: choice
+        default: measurement
+        options:
+          - measurement
+          - smoke
 
 permissions:
   contents: read
@@ -35,7 +43,15 @@ jobs:
             echo "::error::OPENROUTER_API_KEY is not set for this repository; without it the live measurement prints SKIP and measures nothing"
             exit 1
           fi
+      - name: Smoke default embedding and reranking routes
+        if: inputs.mode == 'smoke'
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: >-
+          cargo test --locked --features hybrid-remote --test hybrid_live --
+          --ignored --exact live_smoke_embed_and_rerank --nocapture
       - name: Live measurement (free tier, cost-capped)
+        if: inputs.mode != 'smoke'
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           # Must stay well under the free daily cap (1000 req/day) and the
@@ -47,7 +63,7 @@ jobs:
           cargo test --locked --features hybrid-remote
           --test search_bench_live -- --ignored live_measurement --nocapture
       - name: Upload live report
-        if: always()
+        if: always() && inputs.mode != 'smoke'
         uses: actions/upload-artifact@v4
         with:
           name: live-report

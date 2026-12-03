@@ -42,6 +42,16 @@ fn preflight_preserves_duplicate_locations_and_original_citations() {
     )
     .unwrap();
     assert_eq!(plan["phase"], "offline-preflight");
+    let embed_cfg = docsbase_memory::hybrid::EmbeddingCfg::default();
+    let rerank_cfg = docsbase_memory::hybrid::RerankerCfg::default();
+    assert_eq!(
+        plan["embedding_pin"],
+        docsbase_memory::hybrid::config::embedding_model_id(&embed_cfg)
+    );
+    assert_eq!(
+        plan["rerank_pin"],
+        format!("{}/{}", rerank_cfg.provider, rerank_cfg.model)
+    );
     assert_eq!(plan["provider_requests"], 0);
     assert!(plan["quality"].is_null());
     let shared: Vec<_> = plan["chunks"]
@@ -181,6 +191,7 @@ fn candidate_census_preserves_occurrences_and_matches_original_k_capture() {
         &env,
         &cases,
         &vectors,
+        "test/census-reranker",
         &corpus_hash(root.path()).unwrap(),
         "test-revision",
     )
@@ -189,6 +200,7 @@ fn candidate_census_preserves_occurrences_and_matches_original_k_capture() {
     assert_eq!(report["provider_requests"], 0);
     assert!(report["quality"].is_null());
     assert_eq!(report["embedding_pin"], vectors.model_pin);
+    assert_eq!(report["rerank_pin"], "test/census-reranker");
     assert_eq!(
         report["queries"][0]["case"],
         serde_json::to_value(&cases[0]).unwrap()
@@ -239,6 +251,7 @@ fn candidate_census_preserves_occurrences_and_matches_original_k_capture() {
         &env,
         &cases,
         &vectors,
+        "test/census-reranker",
         &corpus_hash(root.path()).unwrap(),
         "test-revision",
     )
@@ -258,6 +271,7 @@ fn candidate_census_fails_closed_and_keeps_empty_lexical_observations() {
             &env,
             cases,
             vectors,
+            "test/census-reranker",
             &corpus_hash(root.path()).unwrap(),
             "test-revision",
         )
@@ -293,30 +307,31 @@ fn candidate_census_fails_closed_and_keeps_empty_lexical_observations() {
 
 #[test]
 fn frozen_candidate_census_matches_every_recorded_nonempty_pool() {
+    frozen_candidate_census("test-revision");
+}
+
+fn frozen_candidate_census(revision: &str) -> serde_json::Value {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/search-bench");
     let fixtures = support::bench::Fixtures::load(&root).unwrap();
     let baseline = support::bench::load_baseline(&root.join("baseline.json")).unwrap();
     let replay = support::bench::replay_stages(&root, &baseline).unwrap();
+    let recorded = &replay.reranker.as_ref().unwrap().fixture;
     let env = build_env(&root.join("corpus"), "census-frozen", 81..=81).unwrap();
     let report = representation::collect_candidates(
         &env,
         &fixtures.cases,
         replay.vectors.as_ref().unwrap(),
+        &recorded.model_pin,
         &fixtures.corpus_hash,
-        "test-revision",
+        revision,
     )
     .unwrap();
-    verify_frozen_pools(&root, &report);
+    assert_eq!(report["rerank_pin"], recorded.model_pin);
+    verify_frozen_pools(recorded, &report);
+    report
 }
 
-fn verify_frozen_pools(root: &Path, report: &serde_json::Value) {
-    let pin = report["rerank_pin"].as_str().unwrap();
-    let recorded = support::bench::RerankFixture::load(
-        &root
-            .join("rerank")
-            .join(format!("{}.json", support::bench::pin_slug(pin))),
-    )
-    .unwrap();
+fn verify_frozen_pools(recorded: &support::bench::RerankFixture, report: &serde_json::Value) {
     let mut keys = std::collections::BTreeSet::new();
     let pools = report["candidate_pools"].as_array().unwrap();
     assert_eq!(pools.len(), 386);
@@ -349,20 +364,7 @@ fn verify_frozen_pools(root: &Path, report: &serde_json::Value) {
 fn collect_frozen_representation_candidates() {
     let out = std::env::var_os("DOCSBASE_REPRESENTATION_CENSUS_OUT").expect("set census output");
     let out = representation::outside_source_output(Path::new(&out)).unwrap();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/search-bench");
-    let fixtures = support::bench::Fixtures::load(&root).unwrap();
-    let baseline = support::bench::load_baseline(&root.join("baseline.json")).unwrap();
-    let replay = support::bench::replay_stages(&root, &baseline).unwrap();
-    let env = build_env(&root.join("corpus"), "census-export", 81..=81).unwrap();
-    let report = representation::collect_candidates(
-        &env,
-        &fixtures.cases,
-        replay.vectors.as_ref().unwrap(),
-        &fixtures.corpus_hash,
-        &representation::clean_revision().unwrap(),
-    )
-    .unwrap();
-    verify_frozen_pools(&root, &report);
+    let report = frozen_candidate_census(&representation::clean_revision().unwrap());
     representation::write_new(&out, &report).unwrap();
     println!("candidate census: {}", out.display());
     println!("{}", report["candidate_stats"]);

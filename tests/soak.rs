@@ -2,7 +2,7 @@
 //! daemon, checking for corruption, lost updates, fd/thread growth and
 //! unresolved lease churn.
 //!
-//! Ignored by default: nightly runs it for an hour (`SOAK_SECS=3600`), a
+//! Ignored by default: the weekly workflow runs it for an hour (`SOAK_SECS=3600`), a
 //! short local run uses e.g. `SOAK_SECS=10 cargo test --test soak -- --ignored`.
 
 #[path = "support/search_visibility.rs"]
@@ -11,19 +11,24 @@ mod search_visibility;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tempfile::TempDir;
 
 use docsbase_memory::daemon::lifecycle::{daemon_pid, stop_daemon};
+use docsbase_memory::error::Error;
 use docsbase_memory::ipc::client::Client;
 use docsbase_memory::platform;
 use docsbase_memory::store::DB_FILE;
 
 const DEFAULT_SOAK_SECS: u64 = 3_600;
 const AGENTS: usize = 3;
+const RETRY_BUDGET: Duration = Duration::from_secs(10);
+const RETRY_INTERVAL: Duration = Duration::from_millis(100);
+const CONFIG_BUSY: &str =
+    "project configuration is busy; retry after the current index operation or reload settles";
 const FRESHNESS_BUDGET: Duration = Duration::from_secs(5);
 /// Files each agent rewrites in rotation; a bounded corpus keeps a full
 /// index well inside the freshness budget for the whole hour (NFR-1 allows
@@ -81,7 +86,7 @@ impl Env {
             .expect("spawn daemon");
         self.daemon = Some(child);
         assert!(
-            wait_until(Duration::from_secs(10), || {
+            wait_until(Duration::from_secs(10), Duration::from_millis(20), || {
                 platform::exists(&platform::daemon_endpoint(self.cache()))
                     && self.cache().join("state/daemon.json").exists()
             }),
@@ -127,47 +132,107 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) {
     fs::write(path, bytes).expect("write file");
 }
 
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
+/// A synchronous probe can finish after its deadline. Only its completion
+/// time can establish that a successful response met the budget.
+fn wait_until(budget: Duration, interval: Duration, mut condition: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + budget;
     while Instant::now() < deadline {
-        if condition() {
+        let ready = condition();
+        let now = Instant::now();
+        if now >= deadline {
+            return false;
+        }
+        if ready {
             return true;
         }
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(interval.min(deadline - now));
     }
     false
 }
 
-fn is_lease_conflict(err: &docsbase_memory::error::Error) -> bool {
-    matches!(
-        err,
-        docsbase_memory::error::Error::Project { message, .. }
-            if message.starts_with("another writer holds")
-    )
+fn config_busy(err: &Error) -> bool {
+    matches!(err, Error::Admission { message } if message == CONFIG_BUSY)
 }
 
-/// Indexes with retry: full jobs fail fast while a watcher batch holds the
-/// project lease.
-fn index_with_retry(client: &mut Client, root: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        match client.call_tool(
-            "index_project",
-            json!({ "path": root.to_str().expect("utf8") }),
-        ) {
-            Ok(job) => {
-                assert!(
-                    matches!(job["state"].as_str(), Some("done" | "running" | "queued")),
-                    "unexpected job state: {job}"
-                );
-                return;
+fn bind(client: &mut Client, root: &Path) {
+    let mut last_error = None;
+    let bound = wait_until(RETRY_BUDGET, RETRY_INTERVAL, || {
+        match client.handshake(root) {
+            Ok(()) => true,
+            Err(err) if config_busy(&err) => {
+                last_error = Some(err);
+                false
             }
-            Err(err) if is_lease_conflict(&err) && Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            Err(err) => panic!("index_project failed: {err}"),
+            Err(err) => panic!("bind session: {err}"),
         }
+    });
+    assert!(
+        bound,
+        "bind retry budget exhausted; last refusal: {last_error:?}"
+    );
+}
+
+/// Persisted job failures carry the same displayed error as the owning IPC
+/// call. The soak only creates and rewrites files, never removes or moves them.
+fn index_contention(error: &str) -> bool {
+    if let Some(message) = error.strip_prefix("admission refused: ") {
+        return matches!(
+            message,
+            CONFIG_BUSY
+                | "project sync is starting or retiring; retry sync"
+                | "source survey acquired new documents before publication"
+                | "source path changed before generation publication"
+                | "source content changed before generation publication"
+        );
     }
+    let Some(message) = error.strip_prefix("project error: ") else {
+        return false;
+    };
+    let reason = message
+        .split_once(" (hint: ")
+        .map_or(message, |(reason, _)| reason);
+    matches!(
+        reason,
+        "another writer holds the project preparation lease"
+            | "another writer holds the project sync slot"
+            | "project files changed during index verification"
+    ) || (reason.starts_with("another writer holds ") && reason.ends_with(".writer.lock"))
+}
+
+/// Follow a joined job to its terminal state on the same deadline. A watcher
+/// making the revision visible must not hide a failed indexing job.
+fn index_with_retry(client: &mut Client, root: &Path) {
+    let mut job_id = None;
+    let mut last_response = None;
+    let done = wait_until(RETRY_BUDGET, RETRY_INTERVAL, || {
+        let response = match job_id {
+            Some(id) => client.call_tool("sync_status", json!({ "job_id": id })),
+            None => client.call_tool(
+                "index_project",
+                json!({ "path": root.to_str().expect("utf8") }),
+            ),
+        };
+        match &response {
+            Ok(job) => match job["state"].as_str() {
+                Some("done") => return true,
+                Some("queued" | "running") => {
+                    job_id = Some(job["job_id"].as_i64().expect("active job id"));
+                }
+                Some("error") if job["stats"]["error"].as_str().is_some_and(index_contention) => {
+                    job_id = None;
+                }
+                _ => panic!("index_project: unexpected job: {job}"),
+            },
+            Err(err) if job_id.is_none() && index_contention(&err.to_string()) => {}
+            Err(err) => panic!("index_project or sync_status failed: {err}"),
+        }
+        last_response = Some(response);
+        false
+    });
+    assert!(
+        done,
+        "index retry budget exhausted; last pending response: {last_response:?}"
+    );
 }
 
 /// Successful hits, or `None` while indexing/pending/rebuild state explicitly
@@ -181,33 +246,36 @@ fn search_paths(client: &mut Client, query: &str) -> Option<Vec<String>> {
                 .filter_map(|hit| hit["path"].as_str().map(str::to_owned))
                 .collect(),
         ),
-        Err(err) if search_visibility::temporarily_unavailable(&err) => None,
+        Err(err) if search_visibility::temporarily_unavailable(&err) || config_busy(&err) => None,
         Err(err) => panic!("search_docs failed: {err}"),
     }
 }
 
 fn wait_for_marker(client: &mut Client, marker: &str, path: &str, budget: Duration) -> bool {
-    let deadline = Instant::now() + budget;
-    while Instant::now() < deadline {
-        if search_paths(client, marker).is_some_and(|hits| hits.iter().any(|hit| hit == path)) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    false
+    wait_until(budget, RETRY_INTERVAL, || {
+        search_paths(client, marker).is_some_and(|hits| hits.iter().any(|hit| hit == path))
+    })
 }
 
-fn run_agent(
-    transport: &platform::Transport,
-    agent: usize,
-    cache: &Path,
-    root: &Path,
-    deadline: Instant,
-) -> usize {
-    let mut client = Client::connect(transport, cache).expect("connect");
-    client.handshake(root).expect("bind agent session");
+/// A panic in any participant stops the other loops at their next revision.
+/// Scoped threads finish their current bounded operation before fixture teardown.
+struct StopOnPanic<'a>(&'a AtomicBool);
+
+impl Drop for StopOnPanic<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+fn run_agent(env: &Env, agent: usize, deadline: Instant, stopped: &AtomicBool) -> usize {
+    let _stop = StopOnPanic(stopped);
+    let root = env.root();
+    let mut client = env.client();
+    bind(&mut client, root);
     let mut written = 0_usize;
-    while Instant::now() < deadline {
+    while Instant::now() < deadline && !stopped.load(Ordering::Relaxed) {
         let slot = written % NOTE_SLOTS;
         let rel = format!("agent{agent}/note-{slot}.md");
         let marker = format!("soakmarker{agent}x{written}");
@@ -227,6 +295,28 @@ fn run_agent(
     written
 }
 
+fn run_watcher(env: &Env, deadline: Instant, stopped: &AtomicBool) -> usize {
+    let _stop = StopOnPanic(stopped);
+    let mut watcher_client = env.client();
+    bind(&mut watcher_client, env.root());
+    let mut revision = 0_usize;
+    while Instant::now() < deadline && !stopped.load(Ordering::Relaxed) {
+        revision += 1;
+        let marker = format!("watchmark{revision}");
+        write_file(
+            env.root(),
+            "watch.md",
+            format!("# Watch\n\n{marker} soakwidget.\n").as_bytes(),
+        );
+        assert!(
+            wait_for_marker(&mut watcher_client, &marker, "watch.md", FRESHNESS_BUDGET),
+            "watcher revision {revision} missed the 5s budget"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    revision
+}
+
 fn run_soak(soak: Duration) {
     let mut env = Env::new();
     env.start_daemon();
@@ -236,62 +326,40 @@ fn run_soak(soak: Duration) {
         let mut client = env.client();
         client.handshake_registry().expect("hello");
         let status = client.call_tool("status", json!({})).expect("status");
+        assert_eq!(status["schema_version"], 5, "exercise the v5 catalog");
         (
             status["fd_count"].as_u64().expect("fds"),
             status["threads"].as_u64().expect("threads"),
         )
     };
 
-    let failures = Arc::new(Mutex::new(Vec::<String>::new()));
     let deadline = Instant::now() + soak;
-
-    let agents: Vec<_> = (0..AGENTS)
-        .map(|agent| {
-            let cache = env.cache().to_path_buf();
-            let root = env.root().to_path_buf();
-            {
-                let transport = env.transport.clone();
-                std::thread::spawn(move || run_agent(&transport, agent, &cache, &root, deadline))
-            }
-        })
-        .collect();
-
-    // Watcher freshness: keep editing one file and require it searchable
-    // within the NFR-4 budget.
-    let mut watcher_client = env.client();
-    watcher_client.handshake(env.root()).expect("bind watcher");
-    let mut revision = 0_usize;
-    while Instant::now() < deadline {
-        revision += 1;
-        let marker = format!("watchmark{revision}");
-        write_file(
-            env.root(),
-            "watch.md",
-            format!("# Watch\n\n{marker} soakwidget.\n").as_bytes(),
+    let stopped = AtomicBool::new(false);
+    let written = std::thread::scope(|scope| {
+        let agents: Vec<_> = (0..AGENTS)
+            .map(|agent| {
+                let env = &env;
+                let stopped = &stopped;
+                scope.spawn(move || run_agent(env, agent, deadline, stopped))
+            })
+            .collect();
+        let revision = run_watcher(&env, deadline, &stopped);
+        let written: Vec<_> = agents
+            .into_iter()
+            .map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|err| std::panic::resume_unwind(err))
+            })
+            .collect();
+        assert!(revision > 0, "watcher must do work");
+        assert!(
+            written.iter().all(|count| *count > 0),
+            "every agent must do work: {written:?}"
         );
-        if !wait_for_marker(&mut watcher_client, &marker, "watch.md", FRESHNESS_BUDGET) {
-            failures
-                .lock()
-                .expect("lock")
-                .push(format!("watcher revision {revision} missed the 5s budget"));
-        }
-        std::thread::sleep(Duration::from_millis(200));
-    }
-
-    let written: Vec<usize> = agents
-        .into_iter()
-        .map(|handle| handle.join().expect("agent join"))
-        .collect();
-    assert!(
-        written.iter().all(|count| *count > 0),
-        "every agent must do work: {written:?}"
-    );
-    assert!(
-        failures.lock().expect("lock").is_empty(),
-        "watcher failures: {:?}",
-        failures.lock().expect("lock")
-    );
-    drop(watcher_client);
+        eprintln!("searchable revisions: agents {written:?}, watcher {revision}");
+        written
+    });
 
     final_consistency(&env, &written);
     watcher_only_freshness(&env);
@@ -303,7 +371,7 @@ fn run_soak(soak: Duration) {
 /// markers of every agent are searchable.
 fn final_consistency(env: &Env, written: &[usize]) {
     let mut client = env.client();
-    client.handshake(env.root()).expect("final bind");
+    bind(&mut client, env.root());
     index_with_retry(&mut client, env.root());
     let mut indexed = 0_usize;
     let mut cursor: Option<String> = None;
@@ -342,7 +410,7 @@ fn final_consistency(env: &Env, written: &[usize]) {
 /// searchable without any full index (NFR-4).
 fn watcher_only_freshness(env: &Env) {
     let mut client = env.client();
-    client.handshake(env.root()).expect("bind watcher check");
+    bind(&mut client, env.root());
     let marker = "watcheronlymarker";
     write_file(
         env.root(),
@@ -360,20 +428,17 @@ fn watcher_only_freshness(env: &Env) {
 fn settle_growth(env: &Env, baseline: (u64, u64)) {
     let mut admin = env.client();
     admin.handshake_registry().expect("hello");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < deadline {
+    let mut last_counts = None;
+    let settled = wait_until(Duration::from_secs(10), RETRY_INTERVAL, || {
         let status = admin.call_tool("status", json!({})).expect("status");
         let fds = status["fd_count"].as_u64().expect("fds");
         let threads = status["threads"].as_u64().expect("threads");
-        if fds <= baseline.0 + 8 && threads <= baseline.1 + 16 {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    let status = admin.call_tool("status", json!({})).expect("status");
-    panic!(
-        "daemon did not settle: baseline {baseline:?}, final {} fds / {} threads",
-        status["fd_count"], status["threads"]
+        last_counts = Some((fds, threads));
+        fds <= baseline.0 + 8 && threads <= baseline.1 + 16
+    });
+    assert!(
+        settled,
+        "daemon did not settle: baseline {baseline:?}, last fd/thread counts {last_counts:?}"
     );
 }
 
@@ -394,7 +459,7 @@ fn verify_restart(env: &mut Env, written: &[usize]) {
 
     env.start_daemon();
     let mut restarted = env.client();
-    restarted.handshake(env.root()).expect("bind after restart");
+    bind(&mut restarted, env.root());
     let agent = AGENTS - 1;
     let revision = written[agent] - 1;
     assert!(
@@ -430,7 +495,35 @@ fn count_markdown(root: &Path) -> usize {
 }
 
 #[test]
-#[ignore = "soak runs nightly (SOAK_SECS=3600) or locally with SOAK_SECS=<seconds>"]
+fn polling_rejects_a_late_success_and_skips_expired_attempts() {
+    let budget = Duration::from_millis(25);
+    assert!(!wait_until(budget, RETRY_INTERVAL, || {
+        std::thread::sleep(budget);
+        true
+    }));
+    assert!(!wait_until(Duration::ZERO, RETRY_INTERVAL, || panic!(
+        "expired attempt started"
+    )));
+}
+
+#[test]
+fn index_refusals_distinguish_edits_from_integrity_or_admission_failures() {
+    assert!(index_contention(
+        "admission refused: source content changed before generation publication"
+    ));
+    for fatal in [
+        "admission refused: prepared file sizes changed before publication",
+        "admission refused: source survey lost documents before publication",
+        "admission refused: daemon is shutting down",
+        "internal error: source content changed before generation publication",
+        "project error: another writer holds unexpected resources",
+    ] {
+        assert!(!index_contention(fatal), "unexpectedly retryable: {fatal}");
+    }
+}
+
+#[test]
+#[ignore = "soak runs weekly (SOAK_SECS=3600) or locally with SOAK_SECS=<seconds>"]
 fn three_agents_one_daemon_no_corruption() {
     let soak_secs = std::env::var("SOAK_SECS")
         .ok()

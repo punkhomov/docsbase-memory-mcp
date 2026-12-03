@@ -786,3 +786,19 @@ and use the HTTP clients within that scope so the standalone harness can drive
 the synchronous adapter introduced by #162. Verify the real adapter reaches
 HTTP request validation without sending a request. Preserve the four modes,
 cost and pacing rules, frozen data and weekly/manual workflow.
+
+## Delta 2026-12-03 — T25: OpenRouter default rotation (#214)
+
+Replace the retired free embedding route and the rerank route with no
+available endpoints. Check the catalog, native embedding width, cache key,
+recorded model identities, live cost estimates and frozen replay. Cover the
+document and query roles and reranking in the manual provider smoke. Document
+how operators can replace an explicit pin and prepare new vectors.
+
+For a future model promotion, run the ignored `record_fixtures` test with
+`--nocapture`. In a separate review checkout, replace the frozen `vectors/`
+and `rerank/` directories together with the two directories from the
+printed candidate `pair/` path. Run the existing `regenerate_baseline`
+procedure there, inspect the quality diff, and review the recordings and
+baseline together. Each frozen directory must contain exactly one model
+pin.

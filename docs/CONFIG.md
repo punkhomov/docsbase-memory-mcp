@@ -277,13 +277,13 @@ ranking = "lexical"                # "lexical" | "rrf" (see below)
 
 [hybrid.embedding]
 provider = "openrouter"            # or "fastembed" (local ONNX)
-model = "nvidia/nemotron-3-embed-1b:free"  # openrouter default; registry name for fastembed
+model = "nvidia/nemotron-3.5-embed-1b:free"  # openrouter default; registry name for fastembed
 dimensions = 2048                  # part of the vector cache key (registry-inferred for fastembed)
 normalize = true                   # L2; part of the cache key
 
 [hybrid.reranker]
 provider = "openrouter"            # or "fastembed"
-model = "nvidia/llama-nemotron-rerank-vl-1b-v2:free"  # openrouter default; registry name for fastembed
+model = "nvidia/nemotron-3.5-rerank-8b:free"  # openrouter default; registry name for fastembed
 window = 50                        # candidate window per search (10..=100)
 
 ```
@@ -307,10 +307,28 @@ pinned once set. Local models have no default: every fastembed stage must
 name a registry row (`docsbase models list`), fetched first with `docsbase
 models fetch fastembed/<name>`.
 
+Starting with alpha.6, projects that inherit the OpenRouter defaults use
+Nemotron 3.5 for embedding and reranking. If you pinned either retired route
+explicitly, update it in the same scope as the original pin. For a project
+pin, run the corresponding command from the project root. For a global pin,
+use `--global` in place of `--local`.
+
+```sh
+docsbase models use embed openrouter/nvidia/nemotron-3.5-embed-1b:free --dims 2048 --local
+docsbase models use rerank openrouter/nvidia/nemotron-3.5-rerank-8b:free --local
+```
+
+The embedding model ID is part of the vector cache key. Although both
+embedding models return 2048 floats, the new pin needs its own document
+and query vectors. For an indexed v5 project, review the replacement with
+`docsbase config plan` and use the configuration apply or startup procedure
+below to authorize remote embedding. A reranker-only rotation can reuse the
+document vectors.
+
 Models are pinned purpose-first, one stage per call, and every model is
 addressed as `<provider>/<model>` — the provider is the segment before the
 first `/`, so remote ids keep their own slashes
-(`openrouter/nvidia/nemotron-3-embed-1b:free`). A bare name is rejected with the
+(`openrouter/nvidia/nemotron-3.5-embed-1b:free`). A bare name is rejected with the
 corrected command; there is no provider inference:
 
 ```

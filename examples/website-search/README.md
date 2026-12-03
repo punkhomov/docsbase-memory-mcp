@@ -65,7 +65,7 @@ fallbacks, measured capacity or latency recommendations:
   "client": {
     "endpoint": "/absolute/published/socket",
     "projectId": 1,
-    "expectedBuildId": "docsbase 0.1.0-alpha.5",
+    "expectedBuildId": "docsbase 0.1.0-alpha.6",
     "expectedSchemaVersion": 1,
     "settings": {
       "searchConnections": 4,

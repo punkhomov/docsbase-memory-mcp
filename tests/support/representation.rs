@@ -34,7 +34,7 @@ fn input_key(role: &str, model: &str, recipe: &str, input: &str) -> anyhow::Resu
     digest(&(role, model, recipe, input))
 }
 
-/// Builds research identities, without changing production cache keys.
+/// Plans new representation inputs for the current default model pair.
 /// Location-dependent chunk membership is distinct from reusable vector blobs.
 pub fn prepare(
     env: &BenchEnv,

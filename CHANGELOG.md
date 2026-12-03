@@ -8,8 +8,22 @@ Git tag `v<version>` must equal `version` in `Cargo.toml` (checked in CI).
 
 ## [Unreleased]
 
+## [0.1.0-alpha.6] — 2026-12-03
+
 ### Added
 
+- `ask_docs` can answer a question using the project's documentation and return
+  verified source references. The caller explicitly selects the remote model.
+  Requests have turn, context and time limits and support cancellation.
+- Configuration v2 supports inspecting effective settings, reviewing an
+  invalidation plan and applying approved changes. New installations default
+  to v2. Existing v1 configurations retain their startup behavior.
+- Fresh v2 Shared projects on supported filesystems use v5 catalogs. Index
+  and Sync prepare a replacement generation before publishing it, and chunk
+  references identify the revision they came from. Existing v4 catalogs
+  remain supported.
+- Literal search is available alongside query syntax. Concurrent searches
+  share bounded resources and honor request deadlines.
 - Official `@docsbase/client` Node/TypeScript local IPC connector: fixed-project
   read-only binding, bounded search/control pools, original deadlines/cancellation,
   lossless citation IDs and native integration/package checks.
@@ -50,6 +64,13 @@ Git tag `v<version>` must equal `version` in `Cargo.toml` (checked in CI).
 - `docsbase search --explain` prints the same envelope as the MCP tool.
 
 ### Fixed
+
+- Opt-in OpenRouter retrieval now defaults to the free Nemotron 3.5
+  1B embedding and 8B reranking routes. Explicit model selections are
+  preserved. New embeddings use a separate cache identity. Historical
+  benchmark recordings keep their original model pins (#214).
+- The three-agent soak distinguishes temporary index contention from a failed
+  search or publication and checks that each agent makes progress (#215).
 - Document caps refill undersized candidate pools before one rerank operation,
   then preserve the order of surviving chunks. Global
   `search.dedupe_max_candidates` bounds extra exploration (default1000), and
@@ -284,7 +305,8 @@ First public alpha. Expect breaking changes before `0.1.0`.
   `min-publish-age = 14 days`, GitHub Releases with sha256, SBOM
   and SLSA build provenance.
 
-[Unreleased]: https://github.com/punkhomov/docsbase-memory-mcp/compare/v0.1.0-alpha.5...HEAD
+[Unreleased]: https://github.com/punkhomov/docsbase-memory-mcp/compare/v0.1.0-alpha.6...HEAD
+[0.1.0-alpha.6]: https://github.com/punkhomov/docsbase-memory-mcp/releases/tag/v0.1.0-alpha.6
 [0.1.0-alpha.5]: https://github.com/punkhomov/docsbase-memory-mcp/releases/tag/v0.1.0-alpha.5
 [0.1.0-alpha.4]: https://github.com/punkhomov/docsbase-memory-mcp/releases/tag/v0.1.0-alpha.4
 [0.1.0-alpha.3]: https://github.com/punkhomov/docsbase-memory-mcp/releases/tag/v0.1.0-alpha.3

@@ -196,7 +196,7 @@ fn hybrid_bool_shorthand_enables_stage_defaults() {
     assert_eq!(embedding.dimensions, 2048);
     assert!(embedding.normalize);
     let reranker = config.hybrid_cfg.reranker.expect("reranker stage");
-    assert_eq!(reranker.model, "nvidia/llama-nemotron-rerank-vl-1b-v2:free");
+    assert_eq!(reranker.model, "nvidia/nemotron-3.5-rerank-8b:free");
     assert_eq!(reranker.window, 50);
 }
 

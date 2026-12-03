@@ -660,7 +660,7 @@ fn format_range(range: &RangeInclusive<usize>) -> String {
     format!("{}..={}", range.start(), range.end())
 }
 
-fn copy_tree(src: &Path, dst: &Path) -> anyhow::Result<()> {
+pub(crate) fn copy_tree(src: &Path, dst: &Path) -> anyhow::Result<()> {
     for entry in std::fs::read_dir(src).with_context(|| format!("list {}", src.display()))? {
         let entry = entry?;
         let target = dst.join(entry.file_name());
@@ -2013,6 +2013,55 @@ pub fn record_fixtures_with(
     Ok(())
 }
 
+/// Records and validates one model pair for review before baseline promotion.
+pub fn record_candidate(
+    checkout: &Path,
+    env: &BenchEnv,
+    cases: &[QueryCase],
+    embedder: &Arc<dyn Embedder>,
+    reranker: &dyn Reranker,
+    rerank_pin: &str,
+) -> anyhow::Result<std::path::PathBuf> {
+    let recordings = checkout.join("target/search-bench/recordings");
+    std::fs::create_dir_all(&recordings)?;
+    let capture = tempfile::Builder::new()
+        .prefix("capture-")
+        .tempdir_in(recordings)?;
+    let candidate = capture.path().join("pending");
+    let vectors_dir = candidate
+        .join("vectors")
+        .join(pin_slug(embedder.model_id()));
+    let rerank_path = candidate
+        .join("rerank")
+        .join(format!("{}.json", pin_slug(rerank_pin)));
+    record_fixtures_with(
+        env,
+        cases,
+        embedder,
+        reranker,
+        rerank_pin,
+        &vectors_dir,
+        &rerank_path,
+    )?;
+    let vectors = VectorFixture::load(&vectors_dir)?;
+    let rerank = RerankFixture::load(&rerank_path)?;
+    anyhow::ensure!(
+        vectors.model_pin == embedder.model_id(),
+        "wrong recorded embedding pin"
+    );
+    anyhow::ensure!(rerank.model_pin == rerank_pin, "wrong recorded rerank pin");
+    println!(
+        "recorded {} document vectors + {} query vectors + {} rerank pools",
+        vectors.vectors.len(),
+        vectors.query_vectors.as_ref().map_or(0, HashMap::len),
+        rerank.pools.len()
+    );
+    let pair = capture.path().join("pair");
+    std::fs::rename(&candidate, &pair)?;
+    let _ = capture.keep();
+    Ok(pair)
+}
+
 fn validate_record_vector(vector: &[f32], dim: usize, role: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
         vector.len() == dim && vector.iter().all(|value| value.is_finite()),
@@ -3179,8 +3228,18 @@ pub fn pin_slug(pin: &str) -> String {
 /// silently degrades `Rrf` to `Bm25` — hence the explicit field.
 pub struct ReplaySet {
     pub embedder: Option<Arc<dyn Embedder>>,
-    pub reranker: Option<Arc<dyn Reranker>>,
+    pub reranker: Option<Arc<ReplayReranker>>,
     pub vectors: Option<VectorFixture>,
+}
+
+impl ReplaySet {
+    pub fn stages_for(&self, config: ConfigId) -> HybridStages {
+        let reranker = self
+            .reranker
+            .as_ref()
+            .map(|r| r.clone() as Arc<dyn Reranker>);
+        stages_for(config, self.embedder.clone(), reranker)
+    }
 }
 
 /// Loads replay stages for the pins declared in the baseline (FR-5, FR-21).
@@ -3190,7 +3249,7 @@ pub struct ReplaySet {
 /// Bails on missing/invalid fixtures or unparsable pins.
 pub fn replay_stages(root: &std::path::Path, baseline: &Baseline) -> anyhow::Result<ReplaySet> {
     let mut embedder: Option<Arc<dyn Embedder>> = None;
-    let mut reranker: Option<Arc<dyn Reranker>> = None;
+    let mut reranker = None;
     let mut vectors: Option<VectorFixture> = None;
     for pin in &baseline.model_pins {
         match parse_model_pin(pin)? {
@@ -3338,7 +3397,6 @@ pub fn regenerate_from_fixtures(
         known_failures: Vec::new(),
     };
     let replay = replay_stages(root, &pseudo)?;
-    let (embedder, reranker) = (replay.embedder, replay.reranker);
     let started = std::time::Instant::now();
     let env = build_env(&root.join("corpus"), "baseline", 60..=85).context("index corpus")?;
     // Chunk vectors live on disk: without the preload every dense config
@@ -3354,7 +3412,7 @@ pub fn regenerate_from_fixtures(
         ConfigId::Rrf,
         ConfigId::RrfRerank,
     ] {
-        let stages = stages_for(cfg, embedder.clone(), reranker.clone());
+        let stages = replay.stages_for(cfg);
         let (run, latencies) = run_config_timed(&env, &fixtures.cases, cfg, &stages)?;
         runs.push((cfg, run, latencies));
     }
@@ -3580,19 +3638,22 @@ pub struct LiveUsage {
 #[allow(clippy::cast_precision_loss)]
 #[must_use]
 pub fn estimate_cost_usd(model_pin: &str, usage: &LiveUsage) -> Option<f64> {
-    // Embedding models are priced per million prompt tokens ...
-    if model_pin.contains("nemotron-3-embed-1b:free") {
+    // Check the exact free routes, including the historical fixture pins.
+    let route = model_pin.split('@').next()?;
+    if matches!(
+        route,
+        "openrouter/nvidia/nemotron-3.5-embed-1b:free"
+            | "openrouter/nvidia/nemotron-3.5-rerank-8b:free"
+            | "openrouter/nvidia/nemotron-3-embed-1b:free"
+            | "openrouter/nvidia/llama-nemotron-rerank-vl-1b-v2:free"
+    ) {
         return Some(0.0);
     }
+    // Embedding models are priced per million prompt tokens ...
     if model_pin.contains("qwen/qwen3-embedding-8b") {
         return Some(usage.prompt_tokens as f64 / 1_000_000.0 * 0.01);
     }
     // ... rerank models per call.
-    // Rerank models are priced per call; only the free route is $0 —
-    // a paid `nemotron-rerank` id must not match the free arm.
-    if model_pin.contains("nemotron-rerank") && model_pin.contains(":free") {
-        return Some(0.0);
-    }
     if model_pin.contains("cohere/rerank") {
         return Some(usage.calls as f64 * 0.001);
     }

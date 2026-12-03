@@ -95,7 +95,7 @@ pub enum UsePurpose {
 #[derive(Debug, Args)]
 pub struct EmbedArgs {
     /// Model address `<provider>/<model>`, e.g. `fastembed/bge-small-en-v1.5`
-    /// or `openrouter/nvidia/nemotron-3-embed-1b:free`.
+    /// or `openrouter/nvidia/nemotron-3.5-embed-1b:free`.
     pub model: String,
     /// Embedding width. Optional for a provider with a catalog (inferred from
     /// it); required otherwise, because widths are model-specific.
@@ -1629,7 +1629,7 @@ mod tests {
     #[test]
     fn free_routes_get_a_privacy_note() {
         let free =
-            parse("[hybrid]\n[hybrid.embedding]\nmodel = \"nvidia/nemotron-3-embed-1b:free\"\n");
+            parse("[hybrid]\n[hybrid.embedding]\nmodel = \"nvidia/nemotron-3.5-embed-1b:free\"\n");
         let note = free_route_note(&free).expect("free route noted");
         assert!(note.contains("train on prompts"), "{note}");
         let paid = parse("[hybrid]\n[hybrid.embedding]\nmodel = \"qwen/qwen3-embedding-8b\"\n");
@@ -2057,6 +2057,7 @@ mod tests {
             let payload: serde_json::Value = serde_json::from_str(body).expect("json");
             assert_eq!(payload["model"], "m/e");
             assert_eq!(payload["input"][0], "docsbase probe");
+            assert_eq!(payload["input_type"], "search_document");
             assert_eq!(payload["dimensions"], 128);
         });
     }

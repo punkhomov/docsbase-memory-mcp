@@ -95,13 +95,15 @@ fn live_smoke_embed_and_rerank() {
             "Banana bread recipe with walnuts.".to_owned(),
             "关于索引与搜索的配置".to_owned(),
         ];
-        let vectors = embedder.embed(&texts).expect("live embed");
-        assert_eq!(vectors.len(), 3);
+        let query = "как настроить сокет демона";
+        let vectors = embedder.embed(&texts).expect("live document embeddings");
+        assert_eq!(vectors.len(), texts.len());
+        let query_vector = embedder.embed_query(query).expect("live query embedding");
         // Width follows the default config, never a hardcoded constant, so
         // the smoke test survives model rotations (the 1024-pin rot is why
         // this used to fail after the free-defaults switch).
         let dims = docsbase_memory::hybrid::EmbeddingCfg::default().dimensions as usize;
-        for vector in &vectors {
+        for vector in vectors.iter().chain([&query_vector]) {
             assert_eq!(vector.len(), dims);
             let norm = vector.iter().map(|x| x * x).sum::<f32>().sqrt();
             assert!(
@@ -120,9 +122,7 @@ fn live_smoke_embed_and_rerank() {
             "Индекс и поиск: tantivy, чанки и golden-наборы.".to_owned(),
             "关于索引与搜索的配置".to_owned(),
         ];
-        let ranked = reranker
-            .rerank("как настроить сокет демона", &docs, 2)
-            .expect("live rerank");
+        let ranked = reranker.rerank(query, &docs, 2).expect("live rerank");
         assert_eq!(ranked.len(), 2);
         assert_eq!(ranked[0].0, 0, "the relevant document ranks first");
         Ok(())

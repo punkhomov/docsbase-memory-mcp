@@ -18,6 +18,7 @@ release builds и полные native suites на Linux/macOS/Windows испол
 | `ci / windows` | PR, push main, manual | полный cli-full и реальные filesystem/IPC/handle semantics Windows |
 | `feature-compatibility / feature-compatibility` | понедельник 08:17 Europe/Samara (04:17 UTC), manual | remote/local/combined lints, depth2 powerset, feature-off selections, полный lean suite; одна Linux job |
 | `nightly / release-checks` | ежедневно 07:17 Europe/Samara (03:17 UTC), при новых commits; manual всегда | release cli-full, изолированный perf, offline/platform/static gates |
+| `bench-live` | еженедельно и вручную | полный замер с отчётом по умолчанию. Ручной `mode=smoke` проверяет реальные document/query embeddings и rerank на моделях по умолчанию |
 | `release` | version tag или manual | сборка/упаковка CLI; публикация только для tag |
 
 Required checks — ровно `docs`, `linux`, `macos`, `windows`; их имена и настройки
