@@ -9,6 +9,7 @@ use docsbase_memory::{
     vector_cache::Embedder,
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     path::Path,
@@ -27,7 +28,8 @@ fn replay_requires_the_same_role_bytes_model_and_order() {
     let scores = source.rerank("alpha", &docs, 2).unwrap();
     let mut replay = Adapter::replay(source.data.into_inner().unwrap());
     assert_eq!(replay.embed(&docs).unwrap(), vectors);
-    assert!(replay.embed_query("alpha").is_err());
+    let missing = replay.embed_query("alpha").unwrap_err().to_string();
+    assert!(missing.contains(&key(("query", replay.model_id(), "alpha")).unwrap()));
     assert_eq!(replay.rerank("alpha", &docs, 2).unwrap(), scores);
     assert!(replay.rerank("alpha", &docs, 1).is_err());
     docs.reverse();
@@ -104,7 +106,7 @@ impl Adapter {
         } else {
             rows.get(&key)
                 .cloned()
-                .ok_or_else(|| Error::internal("no recording for these exact inputs"))
+                .ok_or_else(|| Error::internal(format!("missing recording for input key {key}")))
         }
     }
 }
@@ -242,13 +244,43 @@ struct Archive {
     report: Value,
 }
 
-fn write_archive(path: &Path, data: &Archive) -> anyhow::Result<()> {
+fn write_archive(path: &Path, data: &Archive) -> anyhow::Result<String> {
     let path = representation::outside_source_output(path)?;
     let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
     let mut writer = flate2::write::GzEncoder::new(&mut file, flate2::Compression::default());
     serde_json::to_writer(&mut writer, data)?;
     writer.finish()?;
+    let digest = format!("{:x}", Sha256::digest(std::fs::read(file.path())?));
     file.persist_noclobber(&path)?;
+    Ok(digest)
+}
+
+// Pin the compressed bytes separately. This also covers inactive scores,
+// model/runtime provenance and any extra rows never requested by replay.
+fn read_archive(path: &Path, expected: &str) -> anyhow::Result<Archive> {
+    let bytes = std::fs::read(path)?;
+    anyhow::ensure!(
+        format!("{:x}", Sha256::digest(&bytes)) == expected,
+        "archive SHA-256 mismatch"
+    );
+    let archive: Archive = serde_json::from_reader(flate2::read::GzDecoder::new(&bytes[..]))?;
+    anyhow::ensure!(
+        matches!(archive.scope.as_str(), "pilot" | "full"),
+        "unknown archive scope"
+    );
+    Ok(archive)
+}
+
+fn verify_report(current: &Value, stored: &Value) -> anyhow::Result<()> {
+    // Apply the same JSON round trip to both sets of floating-point metrics.
+    let current: Value = serde_json::from_slice(&serde_json::to_vec(current)?)?;
+    anyhow::ensure!(
+        current.as_object().unwrap().len() == stored.as_object().unwrap().len(),
+        "report shape drift"
+    );
+    for (field, value) in current.as_object().unwrap() {
+        anyhow::ensure!(Some(value) == stored.get(field), "replay drift in {field}");
+    }
     Ok(())
 }
 
@@ -266,7 +298,7 @@ fn record_local_matrix() -> anyhow::Result<()> {
     let report = observe(&adapter, &scope, &revision)?;
     println!("{} {}", report["stats"], report["method_calls"]);
     let recording = Arc::into_inner(adapter).unwrap().data.into_inner().unwrap();
-    write_archive(
+    let digest = write_archive(
         &path,
         &Archive {
             scope,
@@ -274,14 +306,18 @@ fn record_local_matrix() -> anyhow::Result<()> {
             recording,
             report,
         },
-    )
+    )?;
+    println!("DOCSBASE_MATRIX_SHA256={digest}");
+    Ok(())
 }
 
 #[test]
-#[ignore = "manual deterministic replay, requires DOCSBASE_MATRIX_ARCHIVE"]
+#[ignore = "manual deterministic replay with a pinned SHA-256"]
 fn replay_local_matrix() -> anyhow::Result<()> {
-    let file = std::fs::File::open(std::env::var("DOCSBASE_MATRIX_ARCHIVE")?)?;
-    let archive: Archive = serde_json::from_reader(flate2::read::GzDecoder::new(file))?;
+    let archive = read_archive(
+        Path::new(&std::env::var("DOCSBASE_MATRIX_ARCHIVE")?),
+        &std::env::var("DOCSBASE_MATRIX_SHA256")?,
+    )?;
     let (embedding, rerank) = pins()?;
     assert_eq!(archive.recording.embedding_pin, embedding);
     assert_eq!(archive.recording.rerank_pin, rerank);
@@ -291,20 +327,45 @@ fn replay_local_matrix() -> anyhow::Result<()> {
         &archive.scope,
         archive.report["source_revision"].as_str().unwrap(),
     )?;
-    for field in [
-        "stats",
-        "method_calls",
-        "corpus_hash",
-        "queries_hash",
-        "chunk_set_key",
-        "banks",
-        "query_bank_hash",
-        "observations",
-    ] {
-        anyhow::ensure!(
-            current[field] == archive.report[field],
-            "replay drift in {field}"
-        );
+    verify_report(&current, &archive.report)
+}
+
+#[test]
+fn replay_checks_citations_qrels_limits_and_all_score_bytes() {
+    let report = json!({
+        "chunks":[{"path":"answer.md"},{"path":"trap.md"}],
+        "queries":[{"case":{"k":1}}], "limits":{"rerank_window":50},
+        "embedding_pin":"emb", "rerank_pin":"rank",
+        "observations":[{"ranks":[0],"metrics":{"mrr":1.0/7.0}}]
+    });
+    let stored: Value = serde_json::from_slice(&serde_json::to_vec(&report).unwrap()).unwrap();
+    verify_report(&report, &stored).unwrap();
+    for field in ["chunks", "queries", "limits", "embedding_pin", "rerank_pin"] {
+        let mut changed = stored.clone();
+        if field == "chunks" {
+            changed[field].as_array_mut().unwrap().reverse();
+        } else {
+            changed[field] = Value::Null;
+        }
+        assert!(verify_report(&report, &changed).is_err(), "{field}");
     }
-    Ok(())
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.gz");
+    let mut archive = Archive {
+        scope: "pilot".into(),
+        provenance: json!({"runtime_blake3":"test"}),
+        recording: Recording::default(),
+        report,
+    };
+    archive
+        .recording
+        .scores
+        .insert("pool".into(), vec![(0, 1.0), (1, 0.1)]);
+    let digest = write_archive(&path, &archive).unwrap();
+    assert!(write_archive(&path, &archive).is_err());
+    read_archive(&path, &digest).unwrap();
+    archive.recording.scores.get_mut("pool").unwrap()[1].1 = 0.2;
+    let changed = dir.path().join("b.gz");
+    write_archive(&changed, &archive).unwrap();
+    assert!(matches!(read_archive(&changed, &digest), Err(e) if e.to_string().contains("SHA-256")));
 }

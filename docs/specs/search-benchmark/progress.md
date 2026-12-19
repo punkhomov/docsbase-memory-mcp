@@ -726,3 +726,10 @@ Ruling: the two-query synthetic test first failed on missing standalone RRF
 controls. Both document recipes now include controls. Role, model and ordered
 input mismatches fail closed in local replay. Linux cli-full representation
 tests and targeted Clippy passed. The manual experiment follows separately.
+
+Task T27a: complete (review fixes, 2026-12-19).
+Ruling: check every report field after the same JSON round trip and pin
+SHA-256 of the complete gzip separately. This binds all ordered scores,
+including unused tails, plus provenance and citation tables. Report missing
+lookup keys. New tampering regression, offline pilot replay without a
+configured runtime and targeted cli-full Clippy passed.
