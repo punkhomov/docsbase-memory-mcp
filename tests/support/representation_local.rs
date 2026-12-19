@@ -203,6 +203,7 @@ fn observe(adapter: &Arc<Adapter>, scope: &str, revision: &str) -> anyhow::Resul
     let mut report =
         representation::run_matrix(&env, &cases, &stages, &fixtures.corpus_hash, revision)?;
     let mut observations = Vec::new();
+    let mut results = BTreeMap::<Arm, Vec<bench::CaseReport>>::new();
     for group in ["rrf_controls", "runs"] {
         for row in report[group].take().as_array().unwrap() {
             let case = cases.iter().find(|c| row["case_id"] == c.id).unwrap();
@@ -223,10 +224,31 @@ fn observe(adapter: &Arc<Adapter>, scope: &str, revision: &str) -> anyhow::Resul
                         .expect("original citation")
                 })
                 .collect();
+            if adapter.native.is_none() {
+                let arm = (
+                    serde_json::from_value(row["source"].clone())?,
+                    row["document_recipe"] == report["recipes"]["context"],
+                    row["rerank_recipe"] == report["recipes"]["context"],
+                );
+                results.entry(arm).or_default().push(bench::CaseReport {
+                    id: case.id.clone(),
+                    class: case.class.clone(),
+                    k: case.k,
+                    metrics: metrics.clone(),
+                    early: bench::early_metrics(&citations, case),
+                    ranks: citations,
+                });
+            }
             observations.push(json!({"id":case.id,"class":case.class,"source":row["source"],
                 "d":row["document_recipe"],"r":row["rerank_recipe"],"ranks":indexes,
                 "pool_key":row["pool"]["key"],"pool_bytes":row["pool"]["input_bytes"],"pool_size":row["pool"]["top_n"],"metrics":metrics}));
         }
+    }
+    if adapter.native.is_none() {
+        for (arm, result) in comparisons(results) {
+            println!("comparison {}", json!({"arm":arm, "result":result}));
+        }
+        dense_diagnostics(adapter, &env, &cases, &report)?;
     }
     report["observations"] = observations.into();
     report["wire_requests"] = 0.into();
@@ -314,10 +336,14 @@ fn record_local_matrix() -> anyhow::Result<()> {
 #[test]
 #[ignore = "manual deterministic replay with a pinned SHA-256"]
 fn replay_local_matrix() -> anyhow::Result<()> {
-    let archive = read_archive(
-        Path::new(&std::env::var("DOCSBASE_MATRIX_ARCHIVE")?),
-        &std::env::var("DOCSBASE_MATRIX_SHA256")?,
-    )?;
+    let archive = match (
+        std::env::var_os("DOCSBASE_MATRIX_ARCHIVE"),
+        std::env::var_os("DOCSBASE_MATRIX_SHA256"),
+    ) {
+        (None, None) => reviewed_archive()?,
+        (Some(path), Some(digest)) => read_archive(Path::new(&path), &digest.to_string_lossy())?,
+        _ => anyhow::bail!("set both DOCSBASE_MATRIX_ARCHIVE and DOCSBASE_MATRIX_SHA256"),
+    };
     let (embedding, rerank) = pins()?;
     assert_eq!(archive.recording.embedding_pin, embedding);
     assert_eq!(archive.recording.rerank_pin, rerank);
@@ -368,4 +394,176 @@ fn replay_checks_citations_qrels_limits_and_all_score_bytes() {
     let changed = dir.path().join("b.gz");
     write_archive(&changed, &archive).unwrap();
     assert!(matches!(read_archive(&changed, &digest), Err(e) if e.to_string().contains("SHA-256")));
+}
+
+// Replay-only advisory output. The two flags select context for the
+// document and reranker respectively. FR-14 quality checks skip latency.
+type Arm = (bench::ConfigId, bool, bool);
+fn comparisons(results: BTreeMap<Arm, Vec<bench::CaseReport>>) -> BTreeMap<Arm, Value> {
+    let reports: BTreeMap<_, _> = results
+        .into_iter()
+        .map(|(arm, cases)| {
+            let slices =
+                bench::aggregate_slices(cases.iter().map(|c| (c.class.as_str(), &c.metrics)));
+            (
+                arm,
+                bench::ConfigReport {
+                    cases,
+                    slices,
+                    latency: bench::LatencyReport {
+                        p50_ms: 0.0,
+                        p95_ms: 0.0,
+                    },
+                },
+            )
+        })
+        .collect();
+    reports
+        .iter()
+        .map(|(&arm, current)| {
+            let base = &reports[&(arm.0, false, false)];
+            let failures = bench::config_failures(arm.0, base, current);
+            (arm, json!({"slices":current.slices,"failures":failures}))
+        })
+        .collect()
+}
+
+// Inspect cosine alone before fusion. Reuse recorded vectors and the real
+// chunk IDs for ties. Only the frozen unique-body corpus is supported.
+fn dense_diagnostics(
+    replay: &Adapter,
+    env: &bench::BenchEnv,
+    cases: &[bench::QueryCase],
+    report: &Value,
+) -> anyhow::Result<()> {
+    let ids: BTreeMap<_, _> =
+        docsbase_memory::store::repo::chunk_hashes(env.db.connection(), env.project.id)?
+            .into_iter()
+            .map(|(id, hash)| (hash, id))
+            .collect();
+    let mut chunks: Vec<_> = report["chunks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .collect();
+    anyhow::ensure!(
+        ids.len() == chunks.len(),
+        "dense diagnostic requires unique bodies"
+    );
+    chunks.sort_by_key(|(_, c)| c["raw_input"].as_str().unwrap());
+    let by_id: BTreeMap<_, _> = chunks
+        .iter()
+        .map(|&(index, c)| (ids[c["raw_input_hash"].as_str().unwrap()], index))
+        .collect();
+    for field in ["raw_input", "context_input"] {
+        let texts: Vec<_> = chunks
+            .iter()
+            .map(|(_, c)| c[field].as_str().unwrap().to_owned())
+            .collect();
+        let rows: Vec<_> = chunks
+            .iter()
+            .zip(replay.embed(&texts)?)
+            .map(|((_, c), v)| (ids[c["raw_input_hash"].as_str().unwrap()], v))
+            .collect();
+        for case in cases {
+            let query = replay.embed_query(&case.query)?;
+            let top = hybrid::dense::top_k(&query, &rows, case.k)?;
+            let ranks: Vec<_> = top.iter().map(|(id, _)| by_id[id]).collect();
+            let citations: Vec<_> = top
+                .iter()
+                .map(|(id, _)| {
+                    let mut c = report["chunks"][by_id[id]].clone();
+                    c["chunk_id"] = (*id).into();
+                    serde_json::from_value(c)
+                })
+                .collect::<serde_json::Result<_>>()?;
+            let metrics = bench::evaluate_case(&citations, case);
+            println!(
+                "dense {}",
+                json!({"id":case.id,"class":case.class,"d":field,
+                "ranks":ranks, "metrics":metrics})
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn local_diagnostics_compare_each_arm_with_its_own_control() {
+    let metrics = bench::evaluate_case(&[], &super::cases()[0]);
+    let mut results = BTreeMap::new();
+    for config in [bench::ConfigId::Rrf, bench::ConfigId::RrfRerank] {
+        for context in [false, true] {
+            let mut m = metrics.clone();
+            m.hit = !context && config == bench::ConfigId::Rrf;
+            results.insert(
+                (config, context, false),
+                vec![bench::CaseReport {
+                    id: "one".into(),
+                    class: "probe".into(),
+                    k: 3,
+                    ranks: vec![],
+                    metrics: m,
+                    early: bench::early_metrics(&[], &super::cases()[0]),
+                }],
+            );
+        }
+    }
+    let comparisons = comparisons(results);
+    let rrf = &comparisons[&(bench::ConfigId::Rrf, true, false)];
+    assert!(
+        rrf["failures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["kind"] == "HitDrop")
+    );
+    assert_eq!(
+        comparisons[&(bench::ConfigId::RrfRerank, true, false)]["failures"],
+        json!([])
+    );
+}
+
+fn reviewed_archive() -> anyhow::Result<Archive> {
+    let dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/search-bench/representation");
+    let digest = std::fs::read_to_string(dir.join("full.sha256"))?;
+    read_archive(&dir.join("full.json.gz"), digest.trim())
+}
+
+#[test]
+fn reviewed_local_archive_has_the_complete_factorial_run() {
+    let archive = reviewed_archive().unwrap();
+    assert_eq!(archive.scope, "full");
+    let report = &archive.report;
+    assert_eq!(report["stats"]["queries"], 193);
+    assert_eq!(report["stats"]["chunks"], 327);
+    assert_eq!(archive.recording.documents.len(), 2);
+    assert_eq!(
+        report["method_calls"]["query"],
+        archive.recording.queries.len()
+    );
+    assert_eq!(
+        report["method_calls"]["rerank"],
+        archive.recording.scores.len()
+    );
+    let mut cases = BTreeMap::<_, std::collections::BTreeSet<_>>::new();
+    for row in report["observations"].as_array().unwrap() {
+        let arms = cases.entry(row["id"].as_str().unwrap()).or_default();
+        assert!(arms.insert((
+            row["source"].as_str().unwrap(),
+            row["d"].as_str().unwrap(),
+            row["r"].as_str()
+        )));
+        assert!(
+            row["ranks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|i| i.as_u64().unwrap() < 327)
+        );
+    }
+    assert_eq!(cases.len(), 193);
+    assert!(cases.values().all(|arms| arms.len() == 10));
 }

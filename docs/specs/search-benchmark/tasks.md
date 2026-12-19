@@ -819,3 +819,7 @@ recipes. Capture standalone RRF before reranking. Require original citations,
 window and k. Start with hard-08 and hn-22, then assess all 193 cases per
 slice against fresh local controls. Reject adoption for new misses or top
 traps. Keep all production and historical provider data unchanged.
+
+T27a covers capture and replay. T27b applies the existing quality checks
+to fresh controls, checks cosine rankings separately, verifies the archived
+run and records the decision in [the report](reports/local-representation-2026-12-19.md).

@@ -2712,7 +2712,11 @@ fn identity_failures(
 
 /// Per-config gate checks: case drift, forbidden hits, hit/nDCG drops,
 /// slice regressions (FR-14 checks 3-6).
-fn config_failures(cfg: ConfigId, base_cfg: &ConfigReport, cur_cfg: &ConfigReport) -> Vec<Failure> {
+pub(crate) fn config_failures(
+    cfg: ConfigId,
+    base_cfg: &ConfigReport,
+    cur_cfg: &ConfigReport,
+) -> Vec<Failure> {
     let mut out = Vec::new();
     let base_ids: BTreeMap<&str, &CaseReport> = base_cfg
         .cases

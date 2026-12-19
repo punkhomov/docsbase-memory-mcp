@@ -733,3 +733,16 @@ SHA-256 of the complete gzip separately. This binds all ordered scores,
 including unused tails, plus provenance and citation tables. Report missing
 lookup keys. New tampering regression, offline pilot replay without a
 configured runtime and targeted cli-full Clippy passed.
+
+2026-12-19 · Task T27b: complete (local #71 evaluation).
+Ruling: T27a fixes re-reviewed, all addressed. New regressions cover
+configuration-specific controls and the archived experiment. Pilot and full
+recordings agree on both document banks, both pilot query vectors, all
+12 pilot pools and 20 observations. Full replay verified 1,930 observations
+with no model cache or usable runtime. The [report](reports/local-representation-2026-12-19.md)
+covers all slices and the separate cosine diagnostic. Retain raw inputs.
+Every variant has case regressions despite some substantial aggregate
+gains. No heading penalty, cache migration, production or baseline change.
+Local Linux representation tests passed in lean and cli-full builds,
+including the archive check for cli-full. The independent offline benchmark
+passed all 85 regular tests. Formatting and strict Clippy passed.
