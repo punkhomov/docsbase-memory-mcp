@@ -73,3 +73,6 @@ call. Two red regressions reproduced dispatch on failure and early termination
 of a stream. Failed turns and whole-message SSE now fail closed, preserving
 output-limit stops. Readiness and admission share credential validation.
 Re-review addressed both findings with no new Important or Critical issues.
+Ruling: final review reproduced conflicting streamed finish reasons overriding
+a failed turn. Enforce one requested choice and a single terminal event,
+allowing the subsequent usage-only frame before the stream sentinel.

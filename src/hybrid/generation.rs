@@ -160,6 +160,7 @@ fn stream_frames(body: &str) -> Result<Vec<WireFrame>> {
     let mut frames = Vec::new();
     let mut event = String::new();
     let mut done = false;
+    let mut finished = false;
     for line in body.trim_start_matches('\u{feff}').lines().chain([""]) {
         if line.is_empty() {
             if !event.is_empty() {
@@ -170,12 +171,25 @@ fn stream_frames(body: &str) -> Result<Vec<WireFrame>> {
                     // subsequent in-band error or usage event.
                     let frame: serde_json::Value = serde_json::from_str(&event)
                         .map_err(|_| Error::internal("invalid generation stream event"))?;
+                    let choices = frame["choices"]
+                        .as_array()
+                        .ok_or_else(|| Error::internal("expected streaming chat choices"))?;
                     if frame["object"] == "chat.completion"
-                        || frame["choices"].as_array().is_none_or(|choices| {
-                            choices.iter().any(|choice| choice.get("message").is_some())
-                        })
+                        || frame.get("error").is_some_and(|e| !e.is_null())
                     {
                         return Err(Error::internal("expected streaming chat deltas"));
+                    }
+                    // We request one choice. After its terminal event only
+                    // usage-only frames with empty choices may precede DONE.
+                    if let Some(choice) = choices.first() {
+                        if finished
+                            || choices.len() != 1
+                            || choice.get("message").is_some()
+                            || choice.get("index").is_some_and(|i| i.as_u64() != Some(0))
+                        {
+                            return Err(Error::internal("unexpected streaming chat choice"));
+                        }
+                        finished = !choice["finish_reason"].is_null();
                     }
                 }
                 frames.push(WireFrame::Text(std::mem::take(&mut event)));
@@ -188,7 +202,7 @@ fn stream_frames(body: &str) -> Result<Vec<WireFrame>> {
             event.push('\n');
         }
     }
-    if !done {
+    if !done || !finished {
         return Err(Error::internal("incomplete generation stream"));
     }
     Ok(frames)
@@ -220,6 +234,29 @@ fn failed_stream_or_whole_message_cannot_dispatch_partial_calls() {
                 .decode(format!("data: {chunk}\n\ndata: [DONE]\n\n"))
                 .is_err(),
             "{kind} {reason}"
+        );
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn later_finish_cannot_override_a_failed_or_truncated_call() {
+    use serde_json::json;
+    for reason in ["error", "length"] {
+        let first = json!({"id":"turn","choices":[{"index":0,"finish_reason":reason,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"x","type":"function","function":{"name":"get_doc","arguments":"{}"}}]}}]});
+        let last =
+            json!({"id":"turn","choices":[{"index":0,"finish_reason":"tool_calls","delta":{}}]});
+        let prepared = prepare(
+            OpenAIConfig::new("synthetic").chat("m"),
+            Mode::Streaming,
+            CompletionRequest::new("test"),
+        )
+        .unwrap();
+        assert!(
+            prepared
+                .decode(format!("data: {first}\n\ndata: {last}\n\ndata: [DONE]\n\n"))
+                .is_err(),
+            "{reason}"
         );
     }
 }
