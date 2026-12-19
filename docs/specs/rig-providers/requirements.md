@@ -32,3 +32,21 @@
   cli-full сборки, golden search без изменения baseline.
 - SC-3: fmt, clippy, функциональные проверки и независимый review; native CI
   проверяется отдельно от локального Linux результата. Live вызовы не обязательны.
+
+## Delta 2026-12-19 · RIG2 · #128
+
+- FR-8. Resolve generation through the existing model address, global provider
+  records, registry and daemon execution owner. Preserve FastEmbed and OpenRouter
+  retrieval, existing OpenRouter chat addresses and offline compilation.
+- FR-9. Add Inception and named compatible Chat Completions profiles. Refuse
+  unsupported tasks, undeclared profile models and disabled providers. Never
+  accept destinations or credentials from projects or tool arguments. Provide
+  machine readiness and a configuration projection without URLs or credentials.
+- FR-10. Bound ordinary SSE replies by ASK1 limits before dispatch. Keep
+  reasoning private, preserve tool IDs and usage, reject incomplete streams.
+  Retain one attempt per turn and the shared deadline and cancellation.
+- FR-11. Reflect initial dense availability and per-search stages in the
+  harness, align schemas with read limits and skip empty evidence.
+- SC-4. Deterministic provider, daemon, CLI, configuration and offline tests,
+  strict Clippy and required native CI. Live availability and gains from prompt
+  changes require separate measurements.

@@ -63,3 +63,16 @@ Rebase прошёл без конфликтов: range-diff подтвердил
 PASS. Реализация Rig не изменялась; проверка обновлённой базы выполняется
 required CI на текущем head PR #130. Предыдущие SHA выше — исторические
 идентификаторы реально проверенных коммитов до rebase, а не текущий head.
+
+2026-12-19 · Task RIG2: complete (FR-8–11, deterministic profile and tool tests).
+Ruling: the old generator is replaced. Existing callers retain unary OpenRouter
+and the same independent retrieval models. New endpoints are tested with
+fixtures only. No live documents sent. See the PR for native acceptance.
+Ruling: independent review found a failed Rig turn could still carry a tool
+call. Two red regressions reproduced dispatch on failure and early termination
+of a stream. Failed turns and whole-message SSE now fail closed, preserving
+output-limit stops. Readiness and admission share credential validation.
+Re-review addressed both findings with no new Important or Critical issues.
+Ruling: final review reproduced conflicting streamed finish reasons overriding
+a failed turn. Enforce one requested choice and a single terminal event,
+allowing the subsequent usage-only frame before the stream sentinel.

@@ -15,6 +15,7 @@ struct Reads {
     session: Option<u64>,
     project: crate::store::models::Project,
     config: crate::config::Config,
+    dense_search: bool,
     operation: SearchOperation,
     activity: Arc<Activity>,
     // Holds the same reservation through physical read closures on cancellation.
@@ -23,6 +24,10 @@ struct Reads {
 impl DocumentTools for Reads {
     fn has_chunk_references(&self) -> bool {
         self.shared.readers.has_generation_catalog()
+    }
+
+    fn dense_search(&self) -> bool {
+        self.dense_search
     }
 
     fn call<'a>(&'a self, name: &'a str, mut args: Value) -> StageFuture<'a, Value> {
@@ -36,16 +41,23 @@ impl DocumentTools for Reads {
                 object.insert("snippet".into(), json!(true));
                 object.insert("dedupe".into(), json!("path"));
                 object.insert("n_per_doc".into(), json!(1));
-                object.insert("explain".into(), json!(false));
+                object.insert("explain".into(), json!(true));
                 object.insert("chunk_ref".into(), json!(self.has_chunk_references()));
-                return search_async::run(
+                let mut result = search_async::run(
                     &self.shared,
                     self.session,
                     args,
                     self.operation.clone(),
                     Some(self.activity.clone()),
                 )
-                .await;
+                .await?;
+                // Each search acquires its own runtime, including after a reload.
+                // Only pass stage facts to the model, never internal telemetry.
+                return Ok(json!({
+                    "hits":result["hits"].take(),
+                    "stages":result["meta"]["stages"].take(),
+                    "degraded":result["meta"]["degraded"].take(),
+                }));
             }
             if matches!(name, "read_neighbors" | "read_neighbors_at") {
                 for key in ["before", "after"] {
@@ -164,15 +176,16 @@ async fn run_with_factory(
     let owner = shared.clone();
     let captured = operation.clone();
     let model = request.model.clone();
-    let (project, mut config, generator) =
+    let (project, mut config, generator, dense_search) =
         search_async::phase(&shared.workers, &operation, &activity, move || {
             let project = {
                 let reader = MetadataSource::Prepared(&owner.readers).acquire(&captured)?;
                 bound_project(&owner, &reader, session)?
             };
-            let config = owner.project_config(&project)?;
+            let (config, stages) = owner.project_runtime_for_search(&project)?;
+            let dense = stages.ranking == crate::hybrid::Ranking::Rrf && stages.embedder.is_some();
             let generator = factory(&model, &config, owner.remote.clone())?;
-            Ok((project, (*config).clone(), generator))
+            Ok((project, (*config).clone(), generator, dense))
         })
         .await?;
     // Refuse oversized whole-file reads; the model can use existing chunk reads.
@@ -182,6 +195,7 @@ async fn run_with_factory(
         session,
         project,
         config,
+        dense_search,
         operation: operation.clone(),
         activity: activity.clone(),
         reservation: reservation.clone(),

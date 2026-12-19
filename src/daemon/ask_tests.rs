@@ -18,6 +18,7 @@ fn reads(fixture: &Fixture) -> Reads {
         session: Some(fixture.session),
         project: fixture.project.clone(),
         config,
+        dense_search: false,
         operation,
         activity: fixture.shared.activity.track(),
         reservation: Arc::new(
@@ -38,6 +39,9 @@ async fn actual_document_tools_use_the_bound_project_and_reject_escape() {
         .call("search_docs", json!({"query":"widgets","limit":1000}))
         .await
         .unwrap();
+    assert_eq!(hits["stages"], json!(["bm25"]));
+    assert!(hits.get("meta").is_none());
+    let hits = &hits["hits"];
     assert_eq!(hits.as_array().unwrap().len(), 1);
     assert_eq!(hits[0]["path"], "guide.md");
     let doc = reads

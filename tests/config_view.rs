@@ -529,3 +529,34 @@ fn effective_cli_errors_do_not_echo_raw_sources() {
         assert_eq!(snapshot(root.path()), before);
     }
 }
+
+#[test]
+fn generation_profiles_are_machine_only_and_hide_destinations() {
+    let global = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let profiles = r#"
+[providers.inception]
+enabled = false
+[providers.compatible.profiles.team]
+base_url = "https://private.example/api/v1"
+tool_models = ["org/model"]
+stream = true
+"#;
+    for version in ["", "config_version=2\n"] {
+        fs::write(
+            global.path().join("config.toml"),
+            format!("{version}{profiles}"),
+        )
+        .unwrap();
+        let rendered = serde_json::to_value(view::load_from(global.path(), None).unwrap()).unwrap();
+        let providers = &row(&rendered, "providers")["value"];
+        assert_eq!(
+            providers[0]["configuration"]["parameters"]["profiles"]["team"]["tool_models"],
+            json!(["org/model"])
+        );
+        assert_eq!(providers[1]["configuration"]["enabled"], false);
+        assert!(!rendered.to_string().contains("private.example"));
+    }
+    fs::write(project.path().join(".docsbase.toml"), profiles).unwrap();
+    assert!(view::load_from(global.path(), Some(project.path())).is_err());
+}

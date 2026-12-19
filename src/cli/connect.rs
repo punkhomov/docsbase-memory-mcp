@@ -86,6 +86,12 @@ pub fn run(args: &ConnectArgs) -> anyhow::Result<()> {
         return Err(crate::hybrid::provider::unknown_provider(name).into());
     }
     let Some(provisioner) = provisioner_for(name) else {
+        if args.check && !args.force {
+            for line in status_row(name, &crate::config::Config::global()?.providers) {
+                println!("{line}");
+            }
+            return Ok(());
+        }
         return Err(Error::Admission {
             message: format!("provider \"{name}\" needs no preparation"),
         }
@@ -552,12 +558,9 @@ mod tests {
     fn every_provisioner_is_a_registered_provider() {
         // The CLI provisioning table is a second table; this keeps it in sync
         // with the provider registry (ADR-18 design §6).
-        for provider in crate::hybrid::provider::providers() {
-            assert!(
-                provisioner_for(provider.name()).is_some(),
-                "provider \"{}\" has no provisioner",
-                provider.name()
-            );
+        for name in [PROVIDER_OPENROUTER, PROVIDER_FASTEMBED] {
+            assert!(crate::hybrid::provider::provider(name).is_ok());
+            assert!(provisioner_for(name).is_some());
         }
         assert!(provisioner_for("no-such-provider").is_none());
     }

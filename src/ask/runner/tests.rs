@@ -38,8 +38,12 @@ impl AsyncTransport for Script {
     }
 }
 #[derive(Default)]
-struct Reads(Mutex<Vec<String>>, bool);
+struct Reads(Mutex<Vec<String>>, bool, bool);
 impl DocumentTools for Reads {
+    fn dense_search(&self) -> bool {
+        self.2
+    }
+
     fn has_chunk_references(&self) -> bool {
         self.1
     }
@@ -78,15 +82,10 @@ fn setup(replies: Vec<(u16, Value)>) -> (Arc<Script>, Arc<dyn Generator>, Remote
         RemoteExecution::with_transport(remote.settings(), daemon.settings(), script.clone())
             .unwrap(),
     );
-    let client = Arc::new(
-        crate::hybrid::openrouter::OpenRouterClient::with_execution(
-            crate::hybrid::openrouter::BASE_URL,
-            "fixture-not-a-real-key",
-            execution,
-        )
-        .unwrap(),
-    );
-    let generator = client.generation("fixture/model".into());
+    let generator = crate::hybrid::generation::ChatTarget::openrouter("fixture/model")
+        .unwrap()
+        .with_key("fixture-not-a-real-key".into(), execution)
+        .unwrap();
     let operation =
         SearchOperation::with_timeout(Instant::now(), AskLimits::TIMEOUT, Cancellation::new())
             .unwrap();
@@ -152,7 +151,7 @@ async fn catalog_read_tools_only_dispatch_generation_bound_neighbors() {
         ),
         (200, turn(&[("finish_answer", finish(&["S1"]))])),
     ]);
-    let reads = Reads(Mutex::default(), true);
+    let reads = Reads(Mutex::default(), true, false);
     let result = run(request(3), generator.as_ref(), &reads, &call)
         .await
         .unwrap();
@@ -505,4 +504,119 @@ async fn within_turn_overflow_in_the_fallback_instruction_is_a_context_stop() {
         .await
         .unwrap();
     assert_eq!(result["stop_reason"], "context_limit");
+}
+
+#[test]
+fn generation_only_profiles_validate_before_execution() {
+    use crate::hybrid::{ModelAddress, provider};
+    let mercury = ModelAddress::parse("inception/mercury-2.5").unwrap();
+    let owner = provider(mercury.provider()).unwrap();
+    assert!(
+        owner
+            .resolve_embedding(Some(mercury.model()), Some(128), true)
+            .is_err()
+    );
+    assert!(owner.resolve_reranker(Some(mercury.model()), 16).is_err());
+    let custom = provider("compatible").unwrap();
+    let spec = |base: &str| {
+        format!(
+            r#"
+        [profiles.team]
+        base_url = "{base}"
+        tool_models = ["org/model"]
+        stream = true
+    "#
+        )
+        .parse::<toml::Table>()
+        .unwrap()
+    };
+    let record = custom
+        .parse_record(&spec("https://example.org/api/v1"))
+        .unwrap();
+    let view = custom.configuration_view(&record).unwrap();
+    assert!(!view.to_string().contains("example.org"));
+    assert!(view.to_string().contains("org/model"));
+    for bad in [
+        "http://example.org",
+        "https://user:secret@example.org",
+        "https://example.org/v1?secret",
+        "https://example.org/#secret",
+        "https://example.org/../../foo",
+    ] {
+        assert!(custom.parse_record(&spec(bad)).is_err());
+    }
+}
+
+#[test]
+fn harness_tool_schema_matches_read_limits_and_ignores_empty_evidence() {
+    let tools = serde_json::to_value(definitions("read_neighbors_at").unwrap()).unwrap();
+    let props = |name: &str| {
+        &tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap()["parameters"]["properties"]
+    };
+    for key in [
+        "query_mode",
+        "limit",
+        "snippet",
+        "dedupe",
+        "n_per_doc",
+        "explain",
+        "chunk_ref",
+    ] {
+        assert!(props("search_docs").get(key).is_none(), "{key}");
+    }
+    for key in ["before", "after"] {
+        assert_eq!(
+            props("read_neighbors_at")[key]["maximum"],
+            AskLimits::NEIGHBORS
+        );
+    }
+    let mut state = State::default();
+    assert_eq!(
+        state.evidence("get_doc", json!({"path":"empty.md","content":""})),
+        json!([])
+    );
+    assert!(state.sources.is_empty());
+}
+
+#[tokio::test]
+async fn prompt_tracks_initial_dense_availability_for_the_same_question() {
+    for dense in [false, true] {
+        let (wire, generator, call) = setup(vec![
+            (200, turn(&[("search_docs", json!({"query":"widget"}))])),
+            (200, turn(&[("get_doc", json!({"path":"guide.md"}))])),
+            (200, turn(&[("finish_answer", finish(&["S1"]))])),
+        ]);
+        let reads = Reads(Mutex::default(), false, dense);
+        let result = run(request(3), generator.as_ref(), &reads, &call)
+            .await
+            .unwrap();
+        let sent = wire.sent.lock().unwrap();
+        let messages = sent[0]["messages"].to_string();
+        assert!(messages.contains("exact names"));
+        assert_eq!(messages.contains("Dense search"), dense);
+        assert_eq!(result["sources"][0]["path"], "guide.md");
+        assert_eq!(*reads.0.lock().unwrap(), vec!["search_docs", "get_doc"]);
+    }
+}
+
+#[tokio::test]
+async fn failed_completion_is_terminal_before_a_read_but_length_keeps_budget_stop() {
+    for reason in [json!("error"), Value::Null, json!("length")] {
+        let mut body = turn(&[("get_doc", json!({"path":"guide.md"}))]);
+        body["choices"][0]["finish_reason"] = reason.clone();
+        let (_, generator, call) = setup(vec![(200, body)]);
+        let reads = Reads::default();
+        let result = run(request(1), generator.as_ref(), &reads, &call).await;
+        assert!(reads.0.lock().unwrap().is_empty());
+        if reason == "length" {
+            assert_eq!(result.unwrap()["stop_reason"], "output_limit");
+        } else {
+            assert!(result.is_err());
+        }
+    }
 }

@@ -49,3 +49,8 @@ minor (deferred): model-facing read schemas advertise some settings overridden
 by harness policy and do not show the one-neighbor cap; align schemas in follow-up.
 minor (deferred): an empty Markdown read has a [1, 0] source range; normalize
 empty-document metadata in follow-up. Neither permits a fabricated source ID.
+
+2026-12-19 · Task RIG2: complete (see rig-providers FR-8–11).
+Ruling: both deferred ASK1 minors resolved. Empty and whitespace-only reads
+supply no source IDs. Only caller-controlled search options appear in the
+model schema, and both neighbor counts advertise the enforced maximum.

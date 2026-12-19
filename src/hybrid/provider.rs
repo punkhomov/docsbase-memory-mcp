@@ -10,6 +10,7 @@
 //! (`src/cli/connect.rs`), so the core never imports `cli` and the default
 //! offline build never drags `ureq`/`zip` in through this table.
 
+mod chat;
 use std::sync::Arc;
 
 use super::config::{
@@ -19,6 +20,10 @@ use super::config::{
 use crate::error::{Error, Result};
 use crate::hybrid::Reranker;
 use crate::vector_cache::Embedder;
+
+pub(super) fn valid_chat_key(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_graphic())
+}
 
 /// Role of a model. Lives here rather than in `models` so the registry can name
 /// it in every build: `models` is gated by `hybrid-local`.
@@ -757,10 +762,7 @@ impl Provider for OpenrouterProvider {
                 message: "OpenRouter provider is disabled".into(),
             });
         }
-        Ok(
-            Arc::new(super::openrouter::OpenRouterClient::from_env_with_execution(execution)?)
-                .generation(model.to_owned()),
-        )
+        super::generation::ChatTarget::openrouter(model)?.build(execution)
     }
 
     fn build_stages(
@@ -874,7 +876,12 @@ static OPENROUTER: OpenrouterProvider = OpenrouterProvider;
 
 /// The registry itself. A `static` slice (not an array literal per call) so
 /// lookups return `'static` entries.
-static REGISTRY: [&'static dyn Provider; 2] = [&OPENROUTER, &FASTEMBED];
+static REGISTRY: [&'static dyn Provider; 4] = [
+    &OPENROUTER,
+    &FASTEMBED,
+    &chat::ChatProvider::Inception,
+    &chat::ChatProvider::Compatible,
+];
 
 /// Every registered provider (FR-5, G2). Ungated by features: see the module
 /// docs and FR-4.
@@ -981,7 +988,15 @@ mod tests {
     #[test]
     fn registry_lists_every_provider_with_its_feature() {
         let names: Vec<_> = providers().iter().map(|p| p.name()).collect();
-        assert_eq!(names, vec![PROVIDER_OPENROUTER, PROVIDER_FASTEMBED]);
+        assert_eq!(
+            names,
+            vec![
+                PROVIDER_OPENROUTER,
+                PROVIDER_FASTEMBED,
+                "inception",
+                "compatible"
+            ]
+        );
 
         let remote = provider(PROVIDER_OPENROUTER).expect("openrouter");
         assert_eq!(remote.feature(), Some("hybrid-remote"));
@@ -1013,7 +1028,7 @@ mod tests {
         assert_eq!(remote.enabled(), cfg!(feature = "hybrid-remote"));
         assert_eq!(local.enabled(), cfg!(feature = "hybrid-local"));
         // The registry itself is ungated: both providers exist either way.
-        assert_eq!(providers().len(), 2);
+        assert_eq!(providers().len(), 4);
     }
 
     #[test]

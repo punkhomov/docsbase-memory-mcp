@@ -240,7 +240,7 @@ budgets. See [the IPC contract](ARCHITECTURE.md#scoped-search-ipc).
 
 `ask_docs` is an explicit remote generation request over the current project's
 existing search and document tools. It requires a `hybrid-remote` build (included
-in `cli-full`), a tool-capable OpenRouter model, and `OPENROUTER_API_KEY` in the
+in `cli-full`), a tool-capable generation model and its API key in the
 **daemon's** environment. Pass credentials through your client/secret manager,
 not in tool arguments or project files. If the daemon was already running
 without that environment, stop it with `docsbase daemon stop` and start the MCP
@@ -254,7 +254,40 @@ client with the key available.
 }
 ```
 
-The model above is a user-selected example, not a verified availability guarantee.
+Select one of these routes. A model address opts into sending the question and
+the results of document reads to that destination.
+
+| Model address | Daemon credential | Contract |
+| --- | --- | --- |
+| `openrouter/<model>` | `OPENROUTER_API_KEY` | Existing unary Chat Completions. The caller selects a tool-capable model. |
+| `inception/mercury-2.5` or `inception/mercury-3` | `INCEPTION_API_KEY` | Ordinary streaming Chat Completions |
+| `compatible/team/org/model` | `DOCSBASE_CHAT_TEAM_API_KEY` | Global profile `team` sends model ID `org/model` |
+
+Configure a custom destination only in the machine's global `config.toml`.
+Each alias uses lowercase ASCII letters, digits and underscores. The
+credential name uses the uppercase alias. Review the endpoint before adding
+a profile. Use an HTTPS domain and optional path without port, credentials,
+query, fragment, escapes or trailing slash. Declare exact model IDs with
+tool support. Omit `stream` for unary replies.
+
+```toml
+[providers.compatible.profiles.team]
+base_url = "https://gateway.example.org/v1"
+tool_models = ["org/model"]
+stream = true
+```
+
+The client appends `/chat/completions`. Streaming endpoints must send
+ordinary SSE deltas including a finish reason and a terminal `[DONE]`.
+The daemon assembles the complete bounded turn before executing tools.
+Diffusion snapshots and the Responses API are unsupported. Use
+`docsbase connect compatible --check` or `docsbase connect inception --check`
+for a local credential check in the CLI environment. The compatible row
+summarizes all configured profiles. Individual calls need only the selected
+profile's credential. These routes have deterministic wire tests. No live
+Inception or custom service has been verified.
+
+Verify availability of the selected model with the provider.
 Model selection is independent of embeddings/rerank. Each call requires the model
 address; generation does not enable hybrid retrieval or persist new settings.
 An explicitly disabled provider is rejected. The website daemon profile does
