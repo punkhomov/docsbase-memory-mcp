@@ -324,3 +324,12 @@ trigger — индексация/запрос; observable outcome — метри
 выше — исторические. Ограничения RAM, очередей, IPC и поисковых операций
 сохраняются. `cli-full` включает optional feature `web`; Cargo default=[]
 остаётся без HTTP frontend. Rust 1.88; frontend собирается явно до Cargo.
+
+## Delta 2026-12-19 · SQ-AR · #47
+
+FR-13a. For final lexical ranking of a single bare Arabic word ending in
+ta marbuta, search its definite form and retain ordinary stem matches in
+prose and headings. Preserve phrase, field, operator and multiword semantics.
+SC-13a. The library body outranks the office at k=1 in syntax and literal
+modes with and without vowel marks. The reverse office query still finds the
+office. Preserve index compatibility and hybrid candidate contracts.

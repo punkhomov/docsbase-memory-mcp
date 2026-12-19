@@ -520,3 +520,9 @@ The local Web specification supersedes the earlier 40 MiB executable ceiling.
 Static linking and artifact routing checks remain; executable, embedded bundle
 and compressed distribution sizes are measured without a replacement ceiling.
 The official `cli-full` profile includes `web`; lean Cargo defaults remain lean.
+
+## Delta 2026-12-19 · SQ-AR · #47
+
+- [x] Reproduce the Arabic rank-one trap, isolate stem and identifier evidence.
+- [x] Implement FR-13a, test SC-13a and an independent school/teacher example.
+- [x] Check all 772 rankings and retire the healed allowance deliberately.

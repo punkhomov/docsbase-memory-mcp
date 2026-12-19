@@ -301,3 +301,27 @@ The local Web specification supersedes the earlier 40 MiB executable ceiling.
 Static linking and artifact routing checks remain; executable, embedded bundle
 and compressed distribution sizes are measured without a replacement ceiling.
 The official `cli-full` profile includes `web`; lean Cargo defaults remain lean.
+
+## Delta 2026-12-19 · SQ-AR · #47
+
+[Snowball Arabic](https://snowballstem.org/algorithms/arabic/stemmer.html)
+distinguishes definite nouns during suffix processing. Our ta marbuta fold
+precedes stemming. In the indexed corpus, مكتبة and مكتب both produce مكتب,
+while المكتبة produces مكتبه. The office body scored 43.002, including
+17.165 from the identifiers field because punctuated prose also enters it.
+Adding the definite alternative alone lifted the library body from 17.955 to
+36.084, still below the trap.
+
+For a standalone Arabic word eligible for stemming with a final ة, use the
+original evidence in text, title and heading and the definite form in all
+normal fields. Restrict expansion to inputs fitting the tokenizer length
+budget including the two-letter article. Detect the suffix before folding
+to avoid changing possessive ه. Construct literal AST leaves with existing
+field weights. This precedes top-k, scope filtering and long-chunk settlement.
+Keep query syntax and quoted phrases intact.
+
+This is a final BM25 scoring rule. Fusion and learned reranking retain their
+broad first-stage candidate query and ordered provider inputs. Initial search
+and dedupe refill use the same stage selection. No changes to text folding,
+tokens, positions, index recipe, model pins or version 7. The rule does not
+address broken plurals, general Arabic semantics or multiword ambiguity.

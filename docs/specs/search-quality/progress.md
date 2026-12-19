@@ -109,3 +109,12 @@ legacy parity (12/12 hit/absent match). The old harness
 (`tests/search_quality.rs` + `tests/fixtures/search-quality/baseline.json`)
 is retired; the frozen corpus stays for `search_golden`. Successor spec:
 `docs/specs/search-benchmark/` (requirements, design, tasks, progress).
+
+2026-12-19 · Task SQ-AR: complete (FR-13a, SC-13a).
+Ruling: the scoped limit-one regression failed before implementation. Both
+modes now return the supporting body. School/teacher, explicit fields and
+quoted phrase checks pass. The existing index remains valid.
+Ruling: review identified bare initial hamza plus lam as distinct from the
+article before folding. A definite-only diamond fixture failed in syntax
+mode. Detect the article before hamza folding and test both modes. The
+literal-query spec now records the narrow field-selection exception.
