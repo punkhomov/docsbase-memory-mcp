@@ -802,3 +802,11 @@ printed candidate `pair/` path. Run the existing `regenerate_baseline`
 procedure there, inspect the quality diff, and review the recordings and
 baseline together. Each frozen directory must contain exactly one model
 pin.
+
+## Delta 2026-12-19 — T26. Разбор #48
+
+Сопоставить токены запроса и размеченных строк, выдачу четырёх режимов и
+оба окна кандидатов. Зафиксировать решение по каждому случаю, включая
+дополнение к issue. Независимо проверить спорные ответы. После проверки
+legacy parity явно обновить baseline по FR-15, сверить ранги, метрики,
+пороги и список общих промахов. Без новых зависимостей и обращений к моделям.

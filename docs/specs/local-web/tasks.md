@@ -16,3 +16,9 @@
 - [x] Полный cli-full suite, full/lean Clippy/fmt, fresh task review.
 - [ ] Fresh combined final review, обязательный native CI и аудит inventory.
   Доставка вместе с CF6b в PR #137.
+
+## Delta 2026-12-19 — W8. Vite в PR #223
+
+Обновить существующий Vite до 6.4.6 для устранения GHSA-p4f5-76q4-ffq7.
+Проверить аудит, установку по lock-файлу, сборку и браузерные тесты.
+Политику возраста пакетов, доверия и выполнения скриптов сохранить.

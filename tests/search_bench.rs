@@ -3360,8 +3360,8 @@ fn absolute_quality_reports_post_adjudication_counts_without_rewriting_baseline(
     for (cfg, hits) in [
         ("Bm25", 135),
         ("Bm25Rerank", 141),
-        ("Rrf", 165),
-        ("RrfRerank", 183),
+        ("Rrf", 166),
+        ("RrfRerank", 185),
     ] {
         assert_eq!(diag["configs"][cfg]["total"]["queries"], 193);
         assert_eq!(diag["configs"][cfg]["total"]["hits"], hits);
@@ -3369,7 +3369,12 @@ fn absolute_quality_reports_post_adjudication_counts_without_rewriting_baseline(
         assert_eq!(diag["configs"][cfg]["total"]["new_misses"], 0);
     }
     assert_eq!(diag["retained_trap_allowances"], 4);
-    assert_eq!(diag["common_miss_ids"].as_array().unwrap().len(), 10);
+    assert_eq!(
+        diag["common_miss_ids"],
+        json!([
+            "enm-14", "enm-18", "mix-18", "mix-20", "mix-26", "phr-12", "phr-16", "phr-17"
+        ])
+    );
     // Older serialized reports remain readable.
     let mut old = value;
     old.as_object_mut().unwrap().remove("quality_diagnostics");

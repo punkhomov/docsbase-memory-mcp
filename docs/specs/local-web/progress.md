@@ -96,3 +96,18 @@ One new Unix-only test runs two isolated native signal cases. No dependency,
 workflow, source-setting, baseline or threshold changes. Delivery is bundled with
 CF6b in PR137; fresh combined final review/native CI/inventory audit remain gates.
 #109/#113 are not resolved by this repair; #78 remains open.
+
+## 2026-12-19 — W8
+
+В [CI PR #223](https://github.com/punkhomov/docsbase-memory-mcp/actions/runs/50472813113)
+на трёх ОС и локально pnpm audit отклонил Vite 6.4.5 из-за
+[GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7).
+Ruling: обновлён только существующий Vite до исправленной 6.4.6 от
+2026-11-09. Соблюдён 14-дневный срок, исключений и новых пакетов нет.
+Установка с --frozen-lockfile и аудит прошли. Содержимое всех четырёх
+файлов web/dist совпадает до и после обновления по SHA-256.
+
+Task W8: complete (проверки форматирования и типов, 87 тестов Web,
+клиента и HTTP-примера, проверка пакета клиента, 7 браузерных сценариев,
+5 проверок web_lifecycle, 85 проверок search_bench, проверка бинарного
+артефакта). Независимое ревью PASS / APPROVED.
