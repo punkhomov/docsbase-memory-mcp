@@ -1,4 +1,4 @@
-//! Sequential research kernel. All callers use synthetic stages; no live entrypoint.
+//! Sequential research kernel. Receives synthetic, recorded or explicitly provisioned local stages.
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -235,6 +235,7 @@ pub fn run_matrix(
     }
     let memo = Arc::new(Memo::default());
     let mut runs = Vec::new();
+    let mut controls = Vec::new();
     let mut bank_reports = Vec::new();
     for (document_recipe, namespace, vectors) in banks {
         let bank = Arc::new(VectorFixture {
@@ -256,6 +257,11 @@ pub fn run_matrix(
             pin: namespace.clone(),
             fixture: bank,
         });
+        // Isolate document representation before the learned scoring stage.
+        let rrf = bench::stages_for(ConfigId::Rrf, Some(embedder.clone()), None);
+        for row in bench::run_config(env, cases, ConfigId::Rrf, &rrf)?.cases {
+            controls.push(json!({"case_id":row.id,"source":"Rrf","document_recipe":document_recipe,"citations":row.citations}));
+        }
         let dense = DenseCache::new();
         for rerank_recipe in [RAW, CONTEXT] {
             for case in cases {
@@ -315,6 +321,7 @@ pub fn run_matrix(
     report["banks"] = bank_reports.into();
     report["query_bank_hash"] = digest(&query_vectors.iter().collect::<BTreeMap<_, _>>())?.into();
     report["runs"] = runs.into();
+    report["rrf_controls"] = controls.into();
     report["limits"]["candidate_pools"] =
         "observed injected-stage pools; no quality inference".into();
     Ok(report)

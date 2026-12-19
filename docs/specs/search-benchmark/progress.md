@@ -720,3 +720,9 @@ Task T26: complete (101 профильная проверка, повторны�
 fmt и строгий Clippy cli-full, включая artifact и perf_budget).
 Ruling: независимое ревью PASS / APPROVED. Уточнено, как историческая
 оценка phr-16 влияет на агрегаты. Результаты полной проверки — в PR.
+
+2026-12-19 · Task T27a: complete (local recording and replay entrypoints).
+Ruling: the two-query synthetic test first failed on missing standalone RRF
+controls. Both document recipes now include controls. Role, model and ordered
+input mismatches fail closed in local replay. Linux cli-full representation
+tests and targeted Clippy passed. The manual experiment follows separately.
