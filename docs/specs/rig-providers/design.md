@@ -114,3 +114,32 @@ second runtime or retry owner is added. Generation sends are single-shot.
 Details and validation limitations: [ask-docs](../ask-docs/design.md). This does
 not finish #128's persistent generation profiles, custom endpoints/Inception,
 streaming, or live compatibility verification for other providers/models.
+
+## Delta 2026-12-19 · ADR-RIG2
+
+RIG1, the #81 execution owner and ASK1 (#170) already provide the retrieval,
+admission and bounded tool loop. Keep the same Rig 0.45 wire codec and
+replace the OpenRouter-only generation adapter with a single chat generator.
+Use [OpenAIConfig.chat](https://docs.rs/rig-core/0.45.0/rig_core/providers/openai/wire/struct.OpenAIConfig.html#method.chat)
+explicitly. [Inception Chat Completions](https://docs.inceptionlabs.ai/api-reference/chat/create-a-chat-completion)
+and the [streaming guide](https://docs.inceptionlabs.ai/capabilities/streaming)
+describe incremental deltas. Diffusion mode would require replacing earlier
+text, so it stays off. The transport already bounds and assembles the response.
+Split SSE events inside the admitted CPU phase and let Rig assemble calls,
+continuation data and usage. MCP still returns a single answer.
+
+The existing provider registry owns two additional generation-only entries.
+The first slash still selects a provider. For compatible addresses the next
+segment selects a global endpoint and a dedicated environment variable.
+The remaining model ID must match the operator's tool list exactly. Built-in
+Mercury uses a closed list. Existing OpenRouter addresses remain explicit
+caller assertions of tool support, excluding built-in retrieval pins. Redirects
+are disabled. Local readiness checks observe credentials without inference.
+No new crates, settings registry, runtime, retries, retrieval input or cache
+identity changes. See [operator configuration](../../MCP.md#prepared-answers-with-ask_docs).
+
+Search guidance uses the initial project runtime, then reports stages and
+degradations from each actual search across reloads. ANN exact fallback still
+performs dense search. A failed remote stage remains an error. Scripted
+comparisons verify the same source and read count, without estimating model
+behavior on a real provider.

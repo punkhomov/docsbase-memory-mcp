@@ -201,14 +201,12 @@ pub(super) fn encode_request(
 ) -> Result<super::remote::WireRequest> {
     let (parts, body) = encoded.request.into_parts();
     let Body::Bytes(bytes) = body else {
-        return Err(Error::internal("Rig retrieval request must be JSON"));
+        return Err(Error::internal("Rig request must be JSON"));
     };
     let mut body: Value = serde_json::from_slice(&bytes)
         .map_err(|err| Error::internal_with_source("decode Rig request body", err))?;
     if !body.is_object() {
-        return Err(Error::internal(
-            "Rig retrieval request must be a JSON object",
-        ));
+        return Err(Error::internal("Rig request must be a JSON object"));
     }
     extend(&mut body);
     let mut headers = Vec::with_capacity(parts.headers.len() + 2);
@@ -218,8 +216,10 @@ pub(super) fn encode_request(
             .map_err(|err| Error::internal_with_source("invalid Rig request header", err))?;
         headers.push((name.to_string(), value.to_owned()));
     }
-    headers.push(("HTTP-Referer".into(), HTTP_REFERER.into()));
-    headers.push(("X-Title".into(), X_TITLE.into()));
+    if parts.uri.host() == Some("openrouter.ai") {
+        headers.push(("HTTP-Referer".into(), HTTP_REFERER.into()));
+        headers.push(("X-Title".into(), X_TITLE.into()));
+    }
     Ok(super::remote::WireRequest {
         url: parts.uri.to_string(),
         headers,

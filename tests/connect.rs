@@ -251,3 +251,34 @@ fn unsupported_provider_name_is_an_admission() {
         .assert()
         .failure();
 }
+
+#[test]
+fn contextual_chat_readiness_does_not_send_a_probe_or_print_credentials() {
+    let env = Env::new();
+    std::fs::write(env.config.path().join("config.toml"),"[providers.compatible.profiles.team]\nbase_url='https://service.example/v1'\ntool_models=['org/model']\n").unwrap();
+    for key in [None, Some("synthetic-key\n"), Some("synthetic-key")] {
+        let mut cmd = env.cmd();
+        cmd.env_remove("DOCSBASE_CHAT_TEAM_API_KEY");
+        if let Some(value) = key {
+            cmd.env("DOCSBASE_CHAT_TEAM_API_KEY", value);
+        }
+        let out = cmd
+            .args(["connect", "compatible", "--check"])
+            .assert()
+            .success()
+            .get_output()
+            .clone();
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(!text.contains("synthetic-key") && !text.contains("service.example"));
+        assert!(
+            text.contains(
+                if key == Some("synthetic-key") && cfg!(feature = "hybrid-remote") {
+                    "\tConnected\t"
+                } else {
+                    "\tNotConnected\t"
+                }
+            ),
+            "{text}"
+        );
+    }
+}

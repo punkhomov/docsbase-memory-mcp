@@ -11,3 +11,11 @@ New crates: rig-core =0.45.0 (ADR-RIG1).
 
 Completion contract: FR-1–FR-7 / SC-1–SC-3; подробные результаты в progress.md.
 Большой план #128 остаётся открыт; этот этап не реализует harness/new providers.
+
+## Delta 2026-12-19 · RIG2 · #128
+
+- [x] Resolve global generation profiles and task admission (FR-8–9).
+- [x] Share the bounded Rig generator and test SSE tools and usage (FR-10).
+- [x] Expose stage guidance, accurate tool limits and valid evidence (FR-11).
+- [x] Document route selection, migration and support levels.
+- [ ] Native acceptance on the reviewed PR (SC-4).
