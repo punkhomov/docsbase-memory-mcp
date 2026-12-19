@@ -617,6 +617,37 @@ Re-review ADDRESSED both; no new Critical/Important findings, no deferred
 minors. Fresh final review/native CI and guarded squash integration follow.
 #71 remains open for separately scoped recordings and measured quality.
 
+### Follow-up 2026-12-19 — T27, local measurements (#71)
+
+2026-12-19 · Task T27a: complete (local recording and replay entrypoints).
+Ruling: the two-query synthetic test first failed on missing standalone RRF
+controls. Both document recipes now include controls. Role, model and ordered
+input mismatches fail closed in local replay. Linux cli-full representation
+tests and targeted Clippy passed. The manual experiment follows separately.
+
+Task T27a: complete (review fixes, 2026-12-19).
+Ruling: check every report field after the same JSON round trip and pin
+SHA-256 of the complete gzip separately. This binds all ordered scores,
+including unused tails, plus provenance and citation tables. Report missing
+lookup keys. New tampering regression, offline pilot replay without a
+configured runtime and targeted cli-full Clippy passed.
+
+2026-12-19 · Task T27b: complete (local #71 evaluation).
+Ruling: T27a fixes re-reviewed, all addressed. New regressions cover
+configuration-specific controls and the archived experiment. Pilot and full
+recordings agree on both document banks, both pilot query vectors, all
+12 pilot pools and 20 observations. Full replay verified 1,930 observations
+with no model cache or usable runtime. The [report](reports/local-representation-2026-12-19.md)
+covers all slices and the separate cosine diagnostic. Retain raw inputs.
+Every variant has case regressions despite some substantial aggregate
+gains. No heading penalty, cache migration, production or baseline change.
+Local Linux representation tests passed in lean and cli-full builds,
+including the archive check for cli-full. The independent offline benchmark
+passed all 85 regular tests. Formatting and strict Clippy passed.
+Ruling: fresh T27b review approved the measurements, all eleven slices,
+the window budgets and the decision. This entry follows the T23 kernel
+to keep the #71 measurement with its prerequisite.
+
 ## Delta 2026-11-23 — T24: live command runtime (#167)
 
 Task T24: complete (each of the three ignored live entries builds and uses

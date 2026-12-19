@@ -780,6 +780,20 @@ fn matrix_frozen_pilot_runs_all_pairs_without_inference() {
     .unwrap();
     assert_eq!(report["stats"]["chunks"], 327);
     assert_eq!(report["runs"].as_array().unwrap().len(), 16);
+    let controls = report["rrf_controls"]
+        .as_array()
+        .expect("standalone RRF controls for both document recipes");
+    assert_eq!(controls.len(), 4);
+    for id in ["hard-08", "hn-22"] {
+        for recipe in ["raw-body-v1", "path-heading-v1"] {
+            let rows: Vec<_> = controls
+                .iter()
+                .filter(|row| row["case_id"] == id && row["document_recipe"] == recipe)
+                .collect();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0]["citations"].as_array().unwrap().len(), 10);
+        }
+    }
     assert_eq!(report["method_calls"]["query"], 2);
     assert!(report["quality"].is_null());
     assert_eq!(
@@ -898,3 +912,7 @@ fn matrix_rejects_invalid_model_pins_before_stage_methods() {
         assert_eq!(reranker.calls.lock().unwrap().len(), 0);
     }
 }
+
+#[cfg(feature = "hybrid-local")]
+#[path = "support/representation_local.rs"]
+mod local;

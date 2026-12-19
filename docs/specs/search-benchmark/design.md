@@ -1263,3 +1263,27 @@ pool key. Cache guard снимается до stage method; execution sequential
 реальное качество, tokens/cost не выводятся из числа trait method calls.
 Нет live entrypoint или нового recording/replay файла: такой runner с
 attempt/cost admission — будущая отдельная задача при явном live scope.
+
+## Delta 2026-12-19 — T27. Local measurements
+
+The test-only adapter in `tests/support/representation_local.rs` records
+one BLAKE3-keyed bank per method. Keys bind the role, full model pin and
+ordered input strings. Rerank keys additionally bind the query and top_n.
+T23 retains the recipe and membership namespaces, shared query vectors,
+warm repeats and exact pool keys. Each citation points into the original
+chunk table. The corpus has unique bodies. Ambiguous mappings still fail.
+
+A gzip JSON file holds the three banks, runtime provenance and report.
+Capture requires a clean source tree, explicit scope and fresh external
+path. The archive's independently stored SHA-256 covers every score and
+the complete provenance. Replay reconstructs the report through the same
+search path and compares every field after JSON serialization. It does
+not load the native stages. No source hash is substituted during replay.
+
+Replay additionally prints advisory slice aggregates and FR-14 failures
+via the existing benchmark functions. The control is always raw/raw for
+the same configuration. Only the quality checks read these reports.
+Latency is unmeasured. The cosine-only diagnostic uses production
+`dense::top_k` with the original chunk IDs for tie breaking. The two
+BM25 rerank runs with identical reranker inputs must agree across document
+recipes and count once. See the [measurement report](reports/local-representation-2026-12-19.md).

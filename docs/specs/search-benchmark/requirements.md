@@ -947,3 +947,24 @@ pair in `tests/fixtures/search-bench/`.
   фрагменты и все 772 списка выдачи. Допускается пересмотр оценок и добавление
   обоснованных ответов после независимой проверки. Сохранить записи моделей,
   четыре известных ошибки, временные бюджеты и правила проверки.
+
+## Delta 2026-12-19 — T27. Local evidence for #71
+
+- **LOCAL-71-1.** Run T23 with the existing pinned FastEmbed stages, first
+  on hard-08 and hn-22 and then on all 193 cases. Use separate document
+  and query roles, both input recipes on each axis, unchanged k and original
+  citations. Include RRF before reranking for both document recipes.
+- **LOCAL-71-2.** Record fresh controls and variants outside the checkout.
+  Preserve model revisions, source, runtime, configuration, exact input
+  identities, vectors, scores and the mapping to original line spans.
+  Replay offline with a separately reviewed archive digest and fail on
+  changed inputs, missing recordings or report drift.
+- **LOCAL-71-3.** Compare all slices to each configuration's local raw
+  control under the FR-14 case and slice rules. Inspect heading-only and
+  short chunks before and after fusion and reranking. Report input bytes
+  and candidate counts. Keep raw inputs if a change introduces a miss,
+  a first-place trap or a case or slice regression.
+- **LOCAL-71-4.** No hosted inference, new dependencies, production changes
+  or replacements of legacy recordings, judgments or the gate baseline.
+  Run the normal offline gate independently. A measurement that rules out
+  the proposed change completes this evaluation.

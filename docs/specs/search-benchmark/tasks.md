@@ -810,3 +810,16 @@ pin.
 дополнение к issue. Независимо проверить спорные ответы. После проверки
 legacy parity явно обновить baseline по FR-15, сверить ранги, метрики,
 пороги и список общих промахов. Без новых зависимостей и обращений к моделям.
+
+## Delta 2026-12-19 · T27 · #71
+
+Use the existing local model adapter for the raw/context experiment. Record
+document batches, query-role vectors and ordered reranker outputs for both
+recipes. Capture standalone RRF before reranking. Require original citations,
+window and k. Start with hard-08 and hn-22, then assess all 193 cases per
+slice against fresh local controls. Reject adoption for new misses or top
+traps. Keep all production and historical provider data unchanged.
+
+T27a covers capture and replay. T27b applies the existing quality checks
+to fresh controls, checks cosine rankings separately, verifies the archived
+run and records the decision in [the report](reports/local-representation-2026-12-19.md).
