@@ -34,15 +34,17 @@
           13,
           13
         ],
-        "grade": 2
+        "grade": 1
       }
     ],
     "absent": [],
     "source": "synthetic",
-    "notes": "morphology: prepositional vs genitive (замене vs замены); genitive singular vs plural (кэша vs кэши)",
+    "notes": "замене and замены have different stems. кэша matches кэши. The passage covers deleting old caches after replacing chunks but gives no cache replacement procedure.",
     "reviewed_by": [
       "t15-reviewer",
-      "t16-reviewer"
+      "t16-reviewer",
+      "issue48-author",
+      "issue48-adjudicator"
     ]
   },
   {
@@ -838,15 +840,25 @@
           5,
           6
         ],
-        "grade": 2
+        "grade": 1
+      },
+      {
+        "path": "phrases/queue-fairness.md",
+        "lines": [
+          5,
+          6
+        ],
+        "grade": 1
       }
     ],
     "absent": [],
     "source": "synthetic",
-    "notes": "participle variant (queued vs queue); extra unmatched term (builds)",
+    "notes": "queued and queue have different stems. Both passages describe queued merges but neither covers builds.",
     "reviewed_by": [
       "t15-reviewer",
-      "t16-reviewer"
+      "t16-reviewer",
+      "issue48-author",
+      "issue48-adjudicator"
     ]
   },
   {
@@ -1511,15 +1523,17 @@
           5,
           6
         ],
-        "grade": 2
+        "grade": 1
       }
     ],
     "absent": [],
     "source": "synthetic",
-    "notes": "plural vs singular (دروس vs درس); الأسبوع unmatched",
+    "notes": "دروس and درس have different stems. The passage covers yesterday's lesson and a new lesson but gives no weekly schedule (الأسبوع).",
     "reviewed_by": [
       "t15-reviewer",
-      "t16-reviewer"
+      "t16-reviewer",
+      "issue48-author",
+      "issue48-adjudicator"
     ]
   },
   {
@@ -1649,15 +1663,25 @@
           3,
           3
         ],
+        "grade": 1
+      },
+      {
+        "path": "cjk/subway.md",
+        "lines": [
+          5,
+          5
+        ],
         "grade": 2
       }
     ],
     "absent": [],
     "source": "synthetic",
-    "notes": "mixed CJK+EN query; station is unmatched (the doc glosses 地下鉄 as 'subway train', not 'station')",
+    "notes": "地下鉄の駅 names the subway station. The glossary translates only 地下鉄 and omits the station.",
     "reviewed_by": [
       "t15-reviewer",
-      "t16-reviewer"
+      "t16-reviewer",
+      "issue48-author",
+      "issue48-adjudicator"
     ]
   },
   {
@@ -3591,13 +3615,31 @@
           6
         ],
         "grade": 2
+      },
+      {
+        "path": "multi/timeout-read.md",
+        "lines": [
+          21,
+          22
+        ],
+        "grade": 2
+      },
+      {
+        "path": "ru/socket-timeout.md",
+        "lines": [
+          5,
+          6
+        ],
+        "grade": 2
       }
     ],
     "absent": [],
     "source": "synthetic",
-    "notes": "paraphrase of 'read timeout ... stalled connections'.",
+    "notes": "A silent socket can expire on a stalled read, a server idle timeout or a socket response timeout.",
     "reviewed_by": [
-      "t12-author"
+      "t12-author",
+      "issue48-author",
+      "issue48-adjudicator"
     ]
   },
   {
@@ -3613,13 +3655,23 @@
           6
         ],
         "grade": 2
+      },
+      {
+        "path": "multi/timeout-read.md",
+        "lines": [
+          21,
+          22
+        ],
+        "grade": 2
       }
     ],
     "absent": [],
     "source": "synthetic",
-    "notes": "was 'idle connection cutoff' — 'connection' bridged BM25.",
+    "notes": "Both the stalled read and the server idle timeout describe closing an inactive connection.",
     "reviewed_by": [
-      "t12-author"
+      "t12-author",
+      "issue48-author",
+      "issue48-adjudicator"
     ]
   },
   {

@@ -3,12 +3,12 @@
   "fixture_version": 1,
   "corpus_hash": "d0b29ab5ed44ddd0bbccd92558d19ecd5d60ecace6c6ad4c2bf24401bdc290d0",
   "legacy_corpus_hash": "4390565d463332c47ae8110e97dc910b772f5ee1796a557b2ad57397152de20b",
-  "queries_hash": "b89ea53875cb7c191c305e5fb802e2429a612f75f99cf633eb4ad572796249c4",
+  "queries_hash": "9ee9c4f964ba4bce7faaad57ad6eee52c1004da55a6dbdf20c7d3cd710ff824b",
   "model_pins": [
     "openrouter/nvidia/nemotron-3-embed-1b:free@d2048@l2",
     "openrouter/nvidia/llama-nemotron-rerank-vl-1b-v2:free"
   ],
-  "generated_at": "1794153759",
+  "generated_at": "1797673432",
   "index_build_ms": 247.41989999999998,
   "configs": {
     "Bm25": {
@@ -2861,15 +2861,15 @@
             "hit": true,
             "recall": 1.0,
             "mrr": 0.5,
-            "ndcg": 0.6309297535714575,
-            "citation_overlap": 0.125,
+            "ndcg": 0.6052602440527057,
+            "citation_overlap": 0.25,
             "forbidden_hit": false,
             "duplicate_path_ratio": 0.125
           },
           "early": {
             "hit_at_3": true,
-            "recall_at_3": 1.0,
-            "ndcg_at_3": 0.6309297535714575
+            "recall_at_3": 0.5,
+            "ndcg_at_3": 0.38685280723454163
           }
         },
         {
@@ -4784,16 +4784,16 @@
           "metrics": {
             "hit": true,
             "recall": 1.0,
-            "mrr": 0.3333333333333333,
-            "ndcg": 0.5,
-            "citation_overlap": 0.3333333333333333,
+            "mrr": 1.0,
+            "ndcg": 0.9639404333166532,
+            "citation_overlap": 0.6666666666666666,
             "forbidden_hit": false,
             "duplicate_path_ratio": 0.3333333333333333
           },
           "early": {
             "hit_at_3": true,
             "recall_at_3": 1.0,
-            "ndcg_at_3": 0.5
+            "ndcg_at_3": 0.9639404333166532
           }
         },
         {
@@ -15270,9 +15270,9 @@
           "cases": 23,
           "hit_rate": 0.391304347826087,
           "recall": 0.391304347826087,
-          "mrr": 0.27898550724637683,
-          "ndcg": 0.3070263613758631,
-          "citation_overlap": 0.055486542443064175,
+          "mrr": 0.3079710144927536,
+          "ndcg": 0.32719768456354364,
+          "citation_overlap": 0.0699792960662526,
           "forbidden_rate": 0.0,
           "duplicate_path_ratio": 0.32505175983436857
         },
@@ -15291,8 +15291,8 @@
           "hit_rate": 0.6111111111111112,
           "recall": 0.6111111111111112,
           "mrr": 0.3302469135802469,
-          "ndcg": 0.4009743483702325,
-          "citation_overlap": 0.1222883597883598,
+          "ndcg": 0.39954826450807956,
+          "citation_overlap": 0.12923280423280425,
           "forbidden_rate": 0.0,
           "duplicate_path_ratio": 0.258531746031746
         },
@@ -18171,16 +18171,16 @@
           "metrics": {
             "hit": true,
             "recall": 1.0,
-            "mrr": 0.5,
-            "ndcg": 0.6309297535714575,
-            "citation_overlap": 0.125,
+            "mrr": 1.0,
+            "ndcg": 1.0,
+            "citation_overlap": 0.25,
             "forbidden_hit": false,
             "duplicate_path_ratio": 0.125
           },
           "early": {
             "hit_at_3": true,
             "recall_at_3": 1.0,
-            "ndcg_at_3": 0.6309297535714575
+            "ndcg_at_3": 1.0
           }
         },
         {
@@ -20096,15 +20096,15 @@
             "hit": true,
             "recall": 1.0,
             "mrr": 1.0,
-            "ndcg": 1.0,
-            "citation_overlap": 0.3333333333333333,
+            "ndcg": 0.7967075809905066,
+            "citation_overlap": 0.6666666666666666,
             "forbidden_hit": false,
             "duplicate_path_ratio": 0.3333333333333333
           },
           "early": {
             "hit_at_3": true,
             "recall_at_3": 1.0,
-            "ndcg_at_3": 1.0
+            "ndcg_at_3": 0.7967075809905066
           }
         },
         {
@@ -30582,8 +30582,8 @@
           "hit_rate": 0.43478260869565216,
           "recall": 0.43478260869565216,
           "mrr": 0.43478260869565216,
-          "ndcg": 0.43478260869565216,
-          "citation_overlap": 0.059834368530020714,
+          "ndcg": 0.4259438078691525,
+          "citation_overlap": 0.07432712215320912,
           "forbidden_rate": 0.0,
           "duplicate_path_ratio": 0.30331262939958586
         },
@@ -30601,9 +30601,9 @@
           "cases": 18,
           "hit_rate": 0.6111111111111112,
           "recall": 0.6111111111111112,
-          "mrr": 0.4861111111111111,
-          "ndcg": 0.517970323265987,
-          "citation_overlap": 0.1222883597883598,
+          "mrr": 0.5138888888888888,
+          "ndcg": 0.5384742258453505,
+          "citation_overlap": 0.12923280423280425,
           "forbidden_rate": 0.0,
           "duplicate_path_ratio": 0.28075396825396826
         },
@@ -34509,15 +34509,15 @@
             "hit": true,
             "recall": 1.0,
             "mrr": 0.5,
-            "ndcg": 0.6309297535714575,
-            "citation_overlap": 0.1,
+            "ndcg": 0.6934264036172708,
+            "citation_overlap": 0.2,
             "forbidden_hit": false,
             "duplicate_path_ratio": 0.2
           },
           "early": {
             "hit_at_3": true,
             "recall_at_3": 1.0,
-            "ndcg_at_3": 0.6309297535714575
+            "ndcg_at_3": 0.6934264036172708
           }
         },
         {
@@ -38171,16 +38171,16 @@
           "metrics": {
             "hit": true,
             "recall": 1.0,
-            "mrr": 0.3333333333333333,
-            "ndcg": 0.5,
-            "citation_overlap": 0.1,
+            "mrr": 0.5,
+            "ndcg": 0.6590018048024133,
+            "citation_overlap": 0.2,
             "forbidden_hit": false,
             "duplicate_path_ratio": 0.1
           },
           "early": {
             "hit_at_3": true,
             "recall_at_3": 1.0,
-            "ndcg_at_3": 0.5
+            "ndcg_at_3": 0.6590018048024133
           }
         },
         {
@@ -46272,11 +46272,11 @@
             }
           ],
           "metrics": {
-            "hit": false,
-            "recall": 0.0,
-            "mrr": 0.0,
-            "ndcg": 0.0,
-            "citation_overlap": 0.0,
+            "hit": true,
+            "recall": 0.5,
+            "mrr": 0.1,
+            "ndcg": 0.17723928678404777,
+            "citation_overlap": 0.1,
             "forbidden_hit": false,
             "duplicate_path_ratio": 0.1
           },
@@ -52124,9 +52124,9 @@
           "cases": 23,
           "hit_rate": 0.5217391304347826,
           "recall": 0.5217391304347826,
-          "mrr": 0.3659420289855072,
-          "ndcg": 0.405368079077729,
-          "citation_overlap": 0.05217391304347826,
+          "mrr": 0.3731884057971014,
+          "ndcg": 0.4122812010256599,
+          "citation_overlap": 0.05652173913043478,
           "forbidden_rate": 0.0,
           "duplicate_path_ratio": 0.2478260869565217
         },
@@ -52142,11 +52142,11 @@
         },
         "phrase": {
           "cases": 18,
-          "hit_rate": 0.6111111111111112,
-          "recall": 0.6111111111111112,
-          "mrr": 0.34259259259259256,
-          "ndcg": 0.4120282375000113,
-          "citation_overlap": 0.0611111111111111,
+          "hit_rate": 0.6666666666666666,
+          "recall": 0.6388888888888888,
+          "mrr": 0.3481481481481481,
+          "ndcg": 0.42534690065722575,
+          "citation_overlap": 0.07222222222222223,
           "forbidden_rate": 0.0,
           "duplicate_path_ratio": 0.18333333333333335
         },
@@ -56051,16 +56051,16 @@
           "metrics": {
             "hit": true,
             "recall": 1.0,
-            "mrr": 0.5,
-            "ndcg": 0.6309297535714575,
-            "citation_overlap": 0.1,
+            "mrr": 1.0,
+            "ndcg": 1.0,
+            "citation_overlap": 0.2,
             "forbidden_hit": false,
             "duplicate_path_ratio": 0.4
           },
           "early": {
             "hit_at_3": true,
             "recall_at_3": 1.0,
-            "ndcg_at_3": 0.6309297535714575
+            "ndcg_at_3": 1.0
           }
         },
         {
@@ -59715,15 +59715,15 @@
             "hit": true,
             "recall": 1.0,
             "mrr": 1.0,
-            "ndcg": 1.0,
-            "citation_overlap": 0.1,
+            "ndcg": 0.7967075809905066,
+            "citation_overlap": 0.2,
             "forbidden_hit": false,
             "duplicate_path_ratio": 0.1
           },
           "early": {
             "hit_at_3": true,
             "recall_at_3": 1.0,
-            "ndcg_at_3": 1.0
+            "ndcg_at_3": 0.7967075809905066
           }
         },
         {
@@ -67704,18 +67704,18 @@
             }
           ],
           "metrics": {
-            "hit": false,
-            "recall": 0.0,
-            "mrr": 0.0,
-            "ndcg": 0.0,
-            "citation_overlap": 0.0,
+            "hit": true,
+            "recall": 0.6666666666666666,
+            "mrr": 1.0,
+            "ndcg": 0.7653606369886218,
+            "citation_overlap": 0.2,
             "forbidden_hit": false,
             "duplicate_path_ratio": 0.4
           },
           "early": {
-            "hit_at_3": false,
-            "recall_at_3": 0.0,
-            "ndcg_at_3": 0.0
+            "hit_at_3": true,
+            "recall_at_3": 0.6666666666666666,
+            "ndcg_at_3": 0.7653606369886218
           }
         },
         {
@@ -67815,18 +67815,18 @@
             }
           ],
           "metrics": {
-            "hit": false,
-            "recall": 0.0,
-            "mrr": 0.0,
-            "ndcg": 0.0,
-            "citation_overlap": 0.0,
+            "hit": true,
+            "recall": 0.5,
+            "mrr": 1.0,
+            "ndcg": 0.6131471927654584,
+            "citation_overlap": 0.1,
             "forbidden_hit": false,
             "duplicate_path_ratio": 0.0
           },
           "early": {
-            "hit_at_3": false,
-            "recall_at_3": 0.0,
-            "ndcg_at_3": 0.0
+            "hit_at_3": true,
+            "recall_at_3": 0.5,
+            "ndcg_at_3": 0.6131471927654584
           }
         },
         {
@@ -73668,8 +73668,8 @@
           "hit_rate": 0.8695652173913043,
           "recall": 0.8695652173913043,
           "mrr": 0.7971014492753624,
-          "ndcg": 0.815733022049692,
-          "citation_overlap": 0.08695652173913046,
+          "ndcg": 0.8068942212231923,
+          "citation_overlap": 0.09130434782608698,
           "forbidden_rate": 0.0,
           "duplicate_path_ratio": 0.20000000000000007
         },
@@ -73685,11 +73685,11 @@
         },
         "phrase": {
           "cases": 18,
-          "hit_rate": 0.7222222222222222,
-          "recall": 0.7222222222222222,
-          "mrr": 0.5450617283950616,
-          "ndcg": 0.5878151146451609,
-          "citation_overlap": 0.07222222222222223,
+          "hit_rate": 0.8333333333333334,
+          "recall": 0.787037037037037,
+          "mrr": 0.6839506172839506,
+          "ndcg": 0.6849027855441955,
+          "citation_overlap": 0.09444444444444446,
           "forbidden_rate": 0.0,
           "duplicate_path_ratio": 0.2277777777777778
         },
@@ -73874,8 +73874,8 @@
       },
       "phrase": {
         "all_hit": 11,
-        "all_miss": 5,
-        "mixed": 2
+        "all_miss": 3,
+        "mixed": 4
       },
       "ru_morph": {
         "all_hit": 11,
