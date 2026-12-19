@@ -620,7 +620,7 @@ pub(super) fn start_search<Guard>(
         context.window,
         settings.retrieval,
     )?;
-    let lexical = lexical_snapshot(context, source, &admit, &arguments, fetch, settings)?;
+    let lexical = lexical_snapshot(context, source, &admit, &arguments, fetch, settings, active)?;
     Ok(SearchStart::Prepared(StartedSearch {
         arguments,
         active,
@@ -898,6 +898,7 @@ pub(super) fn capture_dense(
 }
 
 struct LexicalSnapshot {
+    active: ActiveStages,
     index: ProjectIndex,
     settings: LexicalSettings,
     hits: Vec<(u64, f32)>,
@@ -912,6 +913,7 @@ fn lexical_snapshot<Guard>(
     arguments: &SearchArgs,
     fetch: usize,
     settings: SearchRankingSettings<'_>,
+    active: ActiveStages,
 ) -> Result<LexicalSnapshot> {
     in_read_phase(context, source, admit, |reader, index| {
         let started = std::time::Instant::now();
@@ -945,8 +947,10 @@ fn lexical_snapshot<Guard>(
             fetch,
             scope.as_ref(),
             settings.lexical,
+            active,
         )?;
         Ok(LexicalSnapshot {
+            active,
             index,
             settings: settings.lexical,
             hits,
@@ -988,9 +992,17 @@ fn lexical_hits(
     fetch: usize,
     scope: Option<&DocumentScope>,
     settings: LexicalSettings,
+    active: ActiveStages,
 ) -> Result<Vec<(u64, f32)>> {
     let index = ReadIndex::open_with_settings(dir, settings)?;
-    let hits = if let Some(scope) = scope {
+    let hits = if active.rrf_active || active.rerank_active {
+        index.search_candidates(
+            &arguments.query,
+            fetch,
+            arguments.query_mode,
+            scope.map(DocumentScope::documents),
+        )?
+    } else if let Some(scope) = scope {
         index.search_scoped(
             &arguments.query,
             fetch,
@@ -1026,6 +1038,7 @@ fn lexical_refill<Guard>(
             fetch,
             snapshot.scope.as_ref(),
             snapshot.settings,
+            snapshot.active,
         )
     })
 }
@@ -1059,7 +1072,7 @@ fn prepare_search<Guard>(
         context.window,
         settings.retrieval,
     )?;
-    let lexical = lexical_snapshot(context, source, admit, &arguments, fetch, settings)?;
+    let lexical = lexical_snapshot(context, source, admit, &arguments, fetch, settings, active)?;
     prepare_with_query_vector(
         context,
         source,

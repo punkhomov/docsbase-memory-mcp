@@ -17,7 +17,7 @@ use tantivy::{
 };
 
 use super::lexical_settings::{self, LexicalCollection, LexicalSettings};
-use super::query::{QueryMode, prepare_query};
+use super::query::{QueryMode, prepare_final_query, prepare_query};
 
 use crate::error::{Error, Result};
 use crate::index::chunk::{CHUNK_OVERLAP, Chunk};
@@ -675,7 +675,25 @@ impl ReadIndex {
         mode: QueryMode,
         documents: &[i64],
     ) -> Result<Vec<Hit>> {
-        search_reader(self, query, limit, mode, Some(documents))
+        search_reader(
+            self,
+            query,
+            limit,
+            mode,
+            Some(documents),
+            prepare_final_query,
+        )
+    }
+
+    /// Preserve the broad candidate generator for fusion and model reranking.
+    pub(crate) fn search_candidates(
+        &self,
+        query: &str,
+        limit: usize,
+        mode: QueryMode,
+        documents: Option<&[i64]>,
+    ) -> Result<Vec<Hit>> {
+        search_reader(self, query, limit, mode, documents, prepare_query)
     }
 
     /// Reader for the snapshot.
@@ -699,7 +717,7 @@ impl ReadIndex {
     /// Returns [`Error::Query`] for invalid syntax or literal input without
     /// searchable terms, and [`Error::Internal`] for index/search failures.
     pub fn search_with_mode(&self, query: &str, limit: usize, mode: QueryMode) -> Result<Vec<Hit>> {
-        search_reader(self, query, limit, mode, None)
+        search_reader(self, query, limit, mode, None, prepare_final_query)
     }
 }
 
@@ -718,6 +736,7 @@ fn search_reader(
     limit: usize,
     mode: QueryMode,
     documents: Option<&[i64]>,
+    prepare: fn(&QueryParser, &str, QueryMode) -> Result<Box<dyn tantivy::query::Query>>,
 ) -> Result<Vec<Hit>> {
     if query.trim().is_empty() {
         return Err(Error::Query {
@@ -729,7 +748,7 @@ fn search_reader(
     }
     let limit = limit.min(MAX_HITS);
     let fields = &index.fields;
-    let parsed = prepare_query(&index.parser, query, mode)?;
+    let parsed = prepare(&index.parser, query, mode)?;
     let parsed = if let Some(documents) = documents {
         let terms = documents
             .iter()

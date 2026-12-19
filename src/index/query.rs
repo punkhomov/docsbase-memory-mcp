@@ -64,6 +64,65 @@ impl FromStr for QueryMode {
     }
 }
 
+/// Only a standalone Arabic noun is eligible. Keep syntax, phrases, mixed
+/// scripts and identifiers on the normal parser. Inspect ta marbuta before
+/// normalization folds it into ha, which can instead be a possessive suffix.
+fn feminine_noun(query: &str) -> Option<String> {
+    let ignored = |c: char| matches!(c, '\u{064B}'..='\u{0652}' | '\u{0640}');
+    let word = query.trim().trim_end_matches(ignored);
+    if !word.ends_with('ة') {
+        return None;
+    }
+    let folded = super::textnorm::normalize(word);
+    let letters = folded.chars().count();
+    // Test the article before hamza folding (ألماسة is already bare).
+    if word
+        .chars()
+        .filter(|&c| !ignored(c))
+        .take(2)
+        .eq("ال".chars())
+        || letters <= 3
+        || letters + 2 > super::tokenizer::MAX_TOKEN_CHARS
+        || !folded.chars().all(|c| matches!(c,'ء'..='غ'|'ف'..='ي'))
+    {
+        return None;
+    }
+    Some(folded.into_owned())
+}
+
+/// When BM25 is the final ranker, give the less ambiguous definite form
+/// ordinary field weights. Keep stem recall in prose and headings, without
+/// treating a stem-only match in punctuated prose as an exact identifier.
+pub(super) fn prepare_final_query(
+    parser: &QueryParser,
+    query: &str,
+    mode: QueryMode,
+) -> Result<Box<dyn Query>> {
+    let Some(word) = feminine_noun(query) else {
+        return prepare_query(parser, query, mode);
+    };
+    let definite = format!("ال{word}");
+    let mut clauses = Vec::new();
+    for field in ["text", "title", "heading_path"] {
+        clauses.push(literal(Some(field), &word));
+    }
+    clauses.push(literal(None, &definite));
+    build_literals(parser, clauses)
+}
+
+fn literal(field: Option<&str>, word: &str) -> (Option<Occur>, UserInputAst) {
+    (
+        Some(Occur::Should),
+        UserInputAst::Leaf(Box::new(UserInputLeaf::Literal(UserInputLiteral {
+            field_name: field.map(str::to_owned),
+            phrase: word.to_owned(),
+            delimiter: Delimiter::None,
+            slop: 0,
+            prefix: false,
+        }))),
+    )
+}
+
 pub(super) fn prepare_query(
     parser: &QueryParser,
     query: &str,
@@ -86,19 +145,15 @@ pub(super) fn prepare_query(
     let clauses = query
         .split_whitespace()
         .filter(|word| seen.insert(*word))
-        .map(|word| {
-            (
-                Some(Occur::Should),
-                UserInputAst::Leaf(Box::new(UserInputLeaf::Literal(UserInputLiteral {
-                    field_name: None,
-                    phrase: word.to_owned(),
-                    delimiter: Delimiter::None,
-                    slop: 0,
-                    prefix: false,
-                }))),
-            )
-        })
+        .map(|word| literal(None, word))
         .collect();
+    build_literals(parser, clauses)
+}
+
+fn build_literals(
+    parser: &QueryParser,
+    clauses: Vec<(Option<Occur>, UserInputAst)>,
+) -> Result<Box<dyn Query>> {
     let parsed = parser
         .build_query_from_user_input_ast(UserInputAst::Clause(clauses))
         .map_err(|error| Error::Query {

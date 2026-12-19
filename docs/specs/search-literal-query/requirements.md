@@ -104,3 +104,10 @@ Raw dataset отсутствовал локально, canonical host blocked CO
 публичный pinned mirror, все3 BLAKE3 точно совпали с historical report:5183docs,
 1109queries,300positive test IDs. Proof в scratch/issue-87/dataset-verification.json.
 Среда/сетевая политика не менялись; paid key для этой задачи не требуется.
+
+## Delta 2026-12-19 · LQ-FR-2 and SQ-AR (#47)
+
+For a single eligible Arabic word in final BM25, preserve literal AST
+construction and field weights. The bare stem uses explicit text, title
+and heading leaves. The definite form uses a fieldless leaf. No user input
+is interpreted as field syntax. Other literals remain fieldless.

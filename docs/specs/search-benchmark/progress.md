@@ -720,3 +720,12 @@ Task T26: complete (101 профильная проверка, повторны�
 fmt и строгий Clippy cli-full, включая artifact и perf_budget).
 Ruling: независимое ревью PASS / APPROVED. Уточнено, как историческая
 оценка phr-16 влияет на агрегаты. Результаты полной проверки — в PR.
+
+2026-12-19 · Task SQ-AR: complete (#47, deliberate fix → regenerate).
+Ruling: the old gate reported only the healed ar-01/Bm25 allowance. Manual
+regeneration without an override retired it (+0, −1). The only rank changes
+were BM25 ar-01 and ar-02 (4 → 1), and ar-05 (2 → 1). The same chunks remain
+in all three lists. Arabic MRR rose from 0.55 to 0.75 and nDCG from 0.6123
+to 0.7631. All 769 other lists, query judgments, provider recordings and
+timing budgets are unchanged. Remaining exceptions are hard-08/Rrf and
+hn-22 in both reranked modes.

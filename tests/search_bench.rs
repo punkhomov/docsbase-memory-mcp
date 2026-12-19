@@ -3368,7 +3368,7 @@ fn absolute_quality_reports_post_adjudication_counts_without_rewriting_baseline(
         assert_eq!(diag["configs"][cfg]["total"]["accepted_misses"], 193 - hits);
         assert_eq!(diag["configs"][cfg]["total"]["new_misses"], 0);
     }
-    assert_eq!(diag["retained_trap_allowances"], 4);
+    assert_eq!(diag["retained_trap_allowances"], 3);
     assert_eq!(
         diag["common_miss_ids"],
         json!([
@@ -3603,4 +3603,32 @@ fn pacing_embedder_preserves_roles_and_spaces_mixed_calls() {
         started.elapsed() >= interval,
         "query must share document pacing"
     );
+}
+
+#[test]
+fn arabic_feminine_nouns_prefer_matching_definite_forms_at_limit_one() {
+    use docsbase_memory::daemon::tools::search_docs;
+    let env = support::bench::build_env(&bench_root().join("corpus"), "arabic", 81..=81).unwrap();
+    for mode in ["syntax", "literal"] {
+        for (query, path) in [
+            ("مكتبة", "ar/library.md"),
+            ("مَكتَبة", "ar/library.md"),
+            ("المكتبة", "ar/library.md"),
+            ("مكتب", "ar/office.md"),
+        ] {
+            let hits = search_docs(
+                &env.db,
+                env.cache.path(),
+                &env.project,
+                &json!({"query":query,"query_mode":mode,"limit":1,"path_prefix":"ar/"}),
+            )
+            .unwrap();
+            assert_eq!(hits[0]["path"], path, "{mode} {query}");
+            let lines = &hits[0]["lines"];
+            assert!(
+                lines[0].as_u64().unwrap() <= 5 && lines[1].as_u64().unwrap() >= 5,
+                "{mode} {query}"
+            );
+        }
+    }
 }

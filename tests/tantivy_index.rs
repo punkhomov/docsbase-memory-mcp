@@ -661,3 +661,39 @@ fn field_boosts_order_and_sensitivity() {
         "identifiers/text = {identifiers_text:.3} (identifiers 2.5)"
     );
 }
+
+#[test]
+fn standalone_arabic_noun_finds_definite_body_and_preserves_phrase_semantics() {
+    use docsbase_memory::index::QueryMode;
+    let (_dir, mut index) = handle();
+    index
+        .add_chunks(&[
+            chunk(1, 0, "A", "المدرس يشرح. المدرس."),
+            chunk(2, 0, "B", "المدرسة تفتح اليوم"),
+            chunk(3, 0, "C", "مدرسة جديدة"),
+        ])
+        .unwrap();
+    index.commit().unwrap();
+    for mode in [QueryMode::Literal, QueryMode::Syntax] {
+        let hits = index.search_with_mode("مَـدْرَسَةٌ", 10, mode).unwrap();
+        assert!(hits.iter().any(|h| h.doc_id == 2), "{hits:?}");
+        assert!(hits.iter().any(|h| h.doc_id == 3), "{hits:?}");
+    }
+    let phrase = index.search("\"مدرسة جديدة\"", 10).unwrap();
+    assert_eq!(phrase.len(), 1);
+    assert_eq!(phrase[0].doc_id, 3);
+    let scoped = index.search("text:مدرسة", 10).unwrap();
+    assert!(!scoped.iter().any(|h| h.doc_id == 2));
+}
+
+#[test]
+fn bare_initial_hamza_is_not_a_definite_article() {
+    use docsbase_memory::index::QueryMode;
+    let (_dir, mut index) = handle();
+    index.add_chunks(&[chunk(1, 0, "A", "الألماسة")]).unwrap();
+    index.commit().unwrap();
+    for mode in [QueryMode::Syntax, QueryMode::Literal] {
+        let hits = index.search_with_mode("أَلْماسة", 1, mode).unwrap();
+        assert_eq!(hits.len(), 1, "{mode}");
+    }
+}
