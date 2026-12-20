@@ -76,3 +76,20 @@ Re-review addressed both findings with no new Important or Critical issues.
 Ruling: final review reproduced conflicting streamed finish reasons overriding
 a failed turn. Enforce one requested choice and a single terminal event,
 allowing the subsequent usage-only frame before the stream sentinel.
+
+2026-12-20 · Task RIG3: complete (FR-12–13, SC-5).
+Ruling: the fake transport reproduced a one-document request for two scores
+and acceptance of duplicate indices. The corrected probe requests both
+documents once and validates the reply with the search codec.
+Ruling: the ignored Mercury 3 test refused to run without explicit opt-in.
+With the sandbox CA trusted in an isolated build it cited `guide.md` lines
+1–3 in two turns and three tool calls. The earlier free OpenRouter chat
+test also passed. Separate retrieval calls returned HTTP 400, so live
+reranking remains unverified for that model. No TLS changes shipped.
+Ruling: review found malformed keys could trigger an internal encoding
+error. A regression reproduced this with a trailing newline. Both model
+probes now reject invalid keys as admission errors before transport.
+Ruling: final review identified project discovery above a nested temporary
+directory. An offline test with a synthetic Git parent read the parent's
+guide. Give the fixture its own Git boundary and verify the registered
+root before indexing.

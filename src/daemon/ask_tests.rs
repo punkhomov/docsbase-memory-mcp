@@ -130,14 +130,51 @@ async fn live_ask_docs_smoke() {
         model.ends_with(":free"),
         "smoke is restricted to a free model"
     );
+    run_live_ask_docs(&format!("openrouter/{model}")).await;
+}
+
+#[tokio::test]
+#[ignore = "paid live test: INCEPTION_API_KEY and DOCSBASE_INCEPTION_SMOKE_MODEL=mercury-3"]
+async fn live_inception_ask_docs_smoke() {
+    assert!(
+        std::env::var("DOCSBASE_INCEPTION_SMOKE_MODEL").as_deref() == Ok("mercury-3"),
+        "set DOCSBASE_INCEPTION_SMOKE_MODEL=mercury-3 to allow up to four billable turns"
+    );
+    run_live_ask_docs("inception/mercury-3").await;
+}
+
+async fn run_live_ask_docs(model: &str) {
     let fixture = Fixture::new(HybridStages::default());
-    let result = call_tool(&fixture.shared,Some(fixture.session),"ask_docs",json!({
-            "question":"Search for widgets, read guide.md, and report what the guide says about widgets. Cite the document.",
-            "model":format!("openrouter/{model}"),"max_turns":4
-        })).await.expect("live ask_docs");
+    let result = call_tool(
+        &fixture.shared,
+        Some(fixture.session),
+        "ask_docs",
+        json!({
+            "question": "Search for widgets, read guide.md, and report what the guide says about widgets. Cite the document.",
+            "model": model,
+            "max_turns": 4
+        }),
+    )
+    .await
+    .expect("live ask_docs");
     println!("ASK_LIVE_RESULT {result}");
+    assert_guide_answer(&result, model);
+}
+
+fn assert_guide_answer(result: &Value, model: &str) {
+    assert_eq!(result["model"], model);
     assert_eq!(result["stop_reason"], "answered");
+    assert!(
+        result["answer"]
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty())
+    );
     assert_eq!(result["sources"][0]["path"], "guide.md");
+    assert!(
+        result["sources"][0]["id"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+    );
 }
 
 struct Model(std::sync::atomic::AtomicUsize);
@@ -203,8 +240,7 @@ async fn daemon_composition_runs_search_read_answer_and_releases_its_payload() {
     )
     .await
     .unwrap();
-    assert_eq!(result["stop_reason"], "answered");
-    assert_eq!(result["sources"][0]["path"], "guide.md");
+    assert_guide_answer(&result, "openrouter/fixture/model");
     assert_eq!(model.0.load(std::sync::atomic::Ordering::SeqCst), 3);
     assert_eq!(
         fixture.shared.payload_budget.snapshot()["retained_payload_bytes"],

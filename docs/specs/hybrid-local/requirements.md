@@ -517,3 +517,10 @@ thread count replaces that default. The effective view and constructed stages
 use the same immutable settings. Neither knob changes the persistent model
 recipe or the vector cache ID. Runtime replacement retains existing model
 handles and their shared file lease until the last consumer releases them.
+
+## Delta 2026-12-20 · FR-3 · OpenRouter rerank probe
+
+`models use rerank` sends the query `docsbase` with two fixed documents,
+`probe` and `docsbase`, in a single request. It asks for both scores and
+requires one per document before saving the model. See
+[RIG3](../rig-providers/requirements.md#delta-2026-12-20--rig3).

@@ -284,8 +284,8 @@ Diffusion snapshots and the Responses API are unsupported. Use
 `docsbase connect compatible --check` or `docsbase connect inception --check`
 for a local credential check in the CLI environment. The compatible row
 summarizes all configured profiles. Individual calls need only the selected
-profile's credential. These routes have deterministic wire tests. No live
-Inception or custom service has been verified.
+profile's credential. These checks make no inference request. Custom
+endpoints have deterministic wire tests only.
 
 Verify availability of the selected model with the provider.
 Model selection is independent of embeddings/rerank. Each call requires the model
@@ -317,12 +317,35 @@ return `answer: null`. Deadline/cancellation/provider failures use the usual
 MCP error result. Reasoning and conversation history are not returned or persisted.
 Existing lexical search remains available without a generative model.
 
-A manual live smoke test is ignored by default and limited to a `:free` model:
+### Live checks for `ask_docs`
+
+Both tests are ignored by default. Each uses a temporary project with one
+synthetic `guide.md` and allows up to four model turns without retries. The
+test checks that the selected model answered and cited the guide. Supply the
+provider key through the process environment.
+
+OpenRouter requires `OPENROUTER_API_KEY` and a model ending in `:free`.
 
 ```sh
 DOCSBASE_ASK_MODEL=nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free \
   cargo test --locked --features hybrid-remote --lib live_ask_docs_smoke -- --ignored --nocapture
 ```
 
-Supply `OPENROUTER_API_KEY` through the process environment; this smoke sends only
-a synthetic fixture document and allows at most four single-shot turns.
+Inception requires `INCEPTION_API_KEY`. Setting the model below explicitly
+opts into **billable requests**.
+
+```sh
+DOCSBASE_INCEPTION_SMOKE_MODEL=mercury-3 \
+  cargo test --locked --features hybrid-remote --lib live_inception_ask_docs_smoke -- --ignored --nocapture
+```
+
+On 2026-12-20 both models shown above answered from a synthetic guide with a
+host-generated citation. The test builds trusted the sandbox proxy CA for TLS
+verification. The shipped trust store is unchanged.
+
+- Inception listed `mercury-2.5` in its catalog, but returned HTTP 404
+  (`model_not_found`) for both a direct chat request and a request via `ask_docs`.
+- Separate OpenRouter calls to `nvidia/nemotron-3.5-embed-1b:free` and
+  `nvidia/nemotron-3.5-rerank-8b:free` returned HTTP 400
+  (`DEGRADED function cannot be invoked`), including a rerank request with
+  four documents. Check current availability for each operation independently.

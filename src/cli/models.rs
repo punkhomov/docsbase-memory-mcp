@@ -2094,12 +2094,36 @@ mod tests {
         assert_eq!(embed_payload["input"][0], "docsbase probe");
         assert_eq!(embed_payload["dimensions"], 128);
         let (rerank_url, rerank_body) = &calls[1];
-        assert!(rerank_url.contains("/rerank"), "{rerank_url}");
+        assert_eq!(rerank_url, "https://openrouter.ai/api/v1/rerank");
         let rerank_payload: serde_json::Value = serde_json::from_str(rerank_body).expect("json");
         assert_eq!(rerank_payload["model"], "m/e");
         assert_eq!(rerank_payload["query"], "docsbase");
-        assert_eq!(rerank_payload["documents"][0], "probe");
+        assert_eq!(
+            rerank_payload["documents"],
+            serde_json::json!(["probe", "docsbase"])
+        );
         assert_eq!(rerank_payload["top_n"], 2);
+    }
+
+    #[cfg(feature = "hybrid-remote")]
+    #[test]
+    fn openrouter_probe_rejects_missing_or_duplicate_scores_without_retry() {
+        let score = serde_json::json!({ "index": 0, "relevance_score": 0.9 });
+        for results in [vec![&score], vec![&score, &score]] {
+            let fake = ProbeFake {
+                embed_status: 200,
+                embed_body: String::new(),
+                rerank_status: 200,
+                rerank_body: serde_json::json!({ "results": results }).to_string(),
+                fail_transport: false,
+                calls: Mutex::new(Vec::new()),
+            };
+            with_env("OPENROUTER_API_KEY", "k", || {
+                probe_openrouter_singleshot_with(&fake, "m/r", None, Some(50))
+                    .expect_err("no score for the second document");
+            });
+            assert_eq!(fake.calls.lock().expect("calls").len(), 1);
+        }
     }
 
     #[cfg(feature = "hybrid-remote")]
@@ -2166,7 +2190,7 @@ mod tests {
 
     #[cfg(feature = "hybrid-remote")]
     #[test]
-    fn openrouter_probe_missing_key_is_admission() {
+    fn openrouter_probe_missing_or_invalid_key_is_admission_before_transport() {
         let fake = ProbeFake {
             embed_status: 200,
             embed_body: embed_ok_body(128),
@@ -2175,15 +2199,18 @@ mod tests {
             fail_transport: false,
             calls: Mutex::new(Vec::new()),
         };
-        // No OPENROUTER_API_KEY present (removed, not emptied).
-        without_env("OPENROUTER_API_KEY", || {
-            let model = "m/e";
-            let dims = Some(128);
-            let window = None;
-            let err =
-                probe_openrouter_singleshot_with(&fake, model, dims, window).expect_err("no key");
-            assert!(err.to_string().contains("OPENROUTER_API_KEY"), "{err}");
-        });
+        let check_probes = || {
+            for (model, dims, window) in [("m/e", Some(128), None), ("m/r", None, Some(50))] {
+                let err = probe_openrouter_singleshot_with(&fake, model, dims, window)
+                    .expect_err("invalid key");
+                assert!(matches!(err, Error::Admission { .. }));
+                assert!(err.to_string().contains("OPENROUTER_API_KEY"));
+                assert!(!err.to_string().contains("invalid-token"));
+            }
+        };
+        without_env("OPENROUTER_API_KEY", check_probes);
+        with_env("OPENROUTER_API_KEY", "invalid-token\n", check_probes);
+        assert!(fake.calls.lock().expect("calls").is_empty());
     }
 
     #[test]

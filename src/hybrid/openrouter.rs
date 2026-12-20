@@ -787,17 +787,14 @@ pub(crate) fn probe_reranker_with(
     transport: &dyn crate::hybrid::wire::Transport,
     model: &str,
 ) -> crate::error::Result<()> {
-    let url = format!("{BASE_URL}/rerank");
-    let request = serde_json::json!({
-        "model": model,
-        "query": "docsbase",
-        "documents": ["probe"],
-        "top_n": 2,
-    });
-    let body = serde_json::to_string(&request)
-        .map_err(|err| Error::internal_with_source("encode probe rerank", err))?;
+    let documents = ["probe".to_owned(), "docsbase".to_owned()];
+    let expected = documents.len();
+    // Share the search codec, but keep probe transport single-shot.
+    let prepared = super::rig_codec::OpenRouterCodec::new(&probe_key()?)
+        .prepare_rerank(model, "docsbase", &documents, expected)?;
+    let request = &prepared.request;
     let response = transport
-        .post_json(&url, &bearer_headers()?, &body)
+        .post_json(&request.url, &request.headers, &request.body)
         .map_err(|err| Error::Admission {
             message: format!(
                 "probe rerank failed: {}; check the network and retry",
@@ -805,12 +802,10 @@ pub(crate) fn probe_reranker_with(
             ),
         })?;
     classify_probe_status(response.status, "rerank")?;
-    let parsed: serde_json::Value = serde_json::from_str(&response.body)
-        .map_err(|err| Error::internal_with_source("incompatible OpenRouter probe schema", err))?;
-    let count = parsed["results"].as_array().map_or(0, Vec::len);
-    if count != 2 {
+    let count = prepared.decode(&response.body)?.len();
+    if count != expected {
         return Err(Error::internal(format!(
-            "probe rerank returned {count} scores for two documents"
+            "probe rerank returned {count} scores for {expected} documents"
         )));
     }
     Ok(())
@@ -832,18 +827,24 @@ fn classify_probe_status(status: u16, stage: &str) -> crate::error::Result<()> {
     }
 }
 
+#[cfg(feature = "hybrid-remote")]
+fn probe_key() -> Result<String> {
+    let key = std::env::var("OPENROUTER_API_KEY").map_err(|_| Error::Admission {
+        message: "OPENROUTER_API_KEY is not set; export it to use OpenRouter".to_owned(),
+    })?;
+    if !super::provider::valid_chat_key(&key) {
+        return Err(Error::Admission {
+            message: "OPENROUTER_API_KEY is empty or invalid".to_owned(),
+        });
+    }
+    Ok(key)
+}
+
 /// Bearer headers for `OpenRouter` probes; the key is never stored or logged
 /// (FR-3).
 #[cfg(feature = "hybrid-remote")]
 pub(crate) fn bearer_headers() -> crate::error::Result<Vec<(String, String)>> {
-    let key = std::env::var("OPENROUTER_API_KEY").map_err(|_| Error::Admission {
-        message: "OPENROUTER_API_KEY is not set; export it to use OpenRouter".to_owned(),
-    })?;
-    if key.trim().is_empty() {
-        return Err(Error::Admission {
-            message: "OPENROUTER_API_KEY is empty".to_owned(),
-        });
-    }
+    let key = probe_key()?;
     Ok(vec![
         ("Authorization".to_owned(), format!("Bearer {key}")),
         ("X-Title".to_owned(), X_TITLE.to_owned()),
