@@ -7,3 +7,12 @@ Ruling: 892 library tests, 62 configuration tests, 13 watcher tests and 86
 search benchmark tests passed on Linux. The frozen quality gate, lean
 dependency check, offline syscall check, formatting and strict Clippy passed.
 Native CI results are recorded on the PR.
+
+2026-12-20 · Task DEP2: complete (FR-3, local SC-2).
+Ruling: проверка типов Web прошла без предупреждений. Установка по lock-файлу
+и полный аудит прошли без исключений. Прошли 1 тест состояния панели,
+7 сценариев Chromium, 71 тест клиента, 15 тестов примера, проверки архива
+и встроенных ресурсов, HTTP-пример с демоном и 892 библиотечных теста Rust.
+Ruling: первому запуску библиотечных тестов не хватило места для резерва
+каталога. Повтор после очистки временной сборки прошёл с прежними лимитами.
+Форматирование и строгий Clippy прошли. Результаты CI фиксируются в PR.

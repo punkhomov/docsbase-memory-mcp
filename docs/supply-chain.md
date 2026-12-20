@@ -40,8 +40,10 @@ Root `pnpm-workspace.yaml` enforces a 20,160-minute minimum release age, fails
 on missing publication dates or an unsatisfied age constraint, rechecks frozen
 lockfiles, rejects trust downgrades and exotic transitive sources, validates
 store integrity and peers, and rejects unexpected Node/pnpm versions.
-New dependency install scripts fail until reviewed; esbuild and Tailwind's
-native helper scripts are explicitly denied, using their registry binaries.
+New dependency install scripts fail until reviewed. The explicit denials
+for esbuild, Tailwind's native helper and shadcn-svelte remain in force.
+Vite 8 uses Rolldown with platform binaries from the registry. The optional
+esbuild peer is absent from the installed graph.
 Automatic dependency-provided agent skills are disabled.
 
 Use `corepack enable`, `corepack install`, then `pnpm install --frozen-lockfile`
@@ -49,12 +51,11 @@ from the repository root. Updating dependencies must retain these policies.
 Corepack verifies the package-manager hash; Node distribution checksums are
 verified during local setup. CI reads the same exact Node pin.
 
-`pnpm audit` reports all advisories; `pnpm run audit` fails on moderate or higher
-severity. As of 2026-11-11 there is one known LOW development-only advisory:
-[deepmerge prototype poisoning](https://github.com/advisories/GHSA-gcqx-w48m-w2h4),
-through the Svelte Vite plugin. No patched version is published. It merges
-trusted build configuration and is not part of the embedded runtime; it is
-not hidden with an audit exclusion. Recheck when updating the plugin.
+`pnpm audit` reports all advisories. `pnpm run audit` fails on moderate or
+higher severity. On 2026-12-20 the full audit reported no known vulnerabilities.
+Updating Vite and its Svelte plugin removed the dependency path to
+[deepmerge](https://github.com/advisories/GHSA-gcqx-w48m-w2h4) from the
+lockfile. There are no audit exclusions.
 
 Biome is pinned and used for frontend formatting, including its explicitly
 enabled experimental Svelte 5 support. Changes must pass formatting,

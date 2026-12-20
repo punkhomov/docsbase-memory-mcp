@@ -63,3 +63,9 @@ runtime shutdown; IPC/daemon lifetime не меняется. Новых зави
 production callback до первого poll HTTP future. Старый порядок завершается
 сигналом; новый receiver сохраняет событие, и процесс выходит успешно. Pending
 service задаёт только границу ожидания, без подмены механизма сигналов.
+
+## Delta 2026-12-20 · Сборка Web
+
+[ADR-DEP2](../dependency-refresh/design.md) обновляет сборку до Vite 8
+с Rolldown и форматтер до Biome 2.6.10. В новом графе пакетов больше нет
+зависимости от deepmerge, упомянутой в прежнем решении.

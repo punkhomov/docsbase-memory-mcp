@@ -21,3 +21,24 @@ Keep SQLite upgrades separate. SQLite 3.54.1 opens an immutable database
 with a read-only descriptor. The registry inspector relies on an exclusive
 native lock on the same file. A Linux comparison with 3.53.2 reproduced
 the lock failure on 3.54.1. Preserve the inspection contract during migration.
+
+## Delta 2026-12-20 · ADR-DEP2. Сборка Web на Vite 8
+
+Обновляем Vite, плагин и проверку типов вместе. В пробной сборке с Vite 6
+и плагином 5 новый `svelte-check` не распознал конфигурацию Svelte в 15
+компонентах. [Vite 8](https://vite.dev/blog/announcing-vite8) использует
+Rolldown. Его платформенные пакеты выбираются по lock-файлу при установке.
+Прямых зависимостей не добавляем. Правила проверки возраста пакетов и
+запрета скриптов установки сохраняются.
+
+### Dependencies + rationale
+
+| Пакеты | Обоснование |
+| --- | --- |
+| Vite 8.4.1, vite-plugin-svelte 7.3.3, Svelte 5.60.2, svelte-check 4.7.9 | Совместимая сборка и проверка компонентов. Из графа уходит deepmerge. |
+| Tailwind и его плагин 4.3.5, tailwind-merge 3.7.3, @lucide/svelte 1.88.0 | Проверяем стили и значки на обновлённой панели в Chromium. |
+| Playwright 1.65.2, Biome 2.6.10, @types/node 24.19.4 | Браузер для тестов панели, единая версия форматтера и его схем, типы текущей ветки Node. |
+
+Только в `web/tsconfig.json` включаем `noEmit`. Файлы панели выпускает Vite,
+а проверка типов больше не пытается перезаписать `src/shared/api/latest.js`.
+Клиент и пример по-прежнему выпускают файлы через `tsc`.
