@@ -7,6 +7,9 @@ use docsbase_memory::ipc::client::Client;
 use docsbase_memory::ipc::protocol::Request;
 use docsbase_memory::platform;
 
+#[cfg(unix)]
+#[path = "support/mcp_result.rs"]
+mod mcp_result;
 #[path = "support/transport.rs"]
 mod test_transport;
 
@@ -1237,7 +1240,8 @@ fn assert_mcp_catalog_binding(cache: &Path, config: &Path, root: &Path, expected
     let hits = receive();
     if let Some(expected) = expected {
         assert_eq!(
-            hits["result"]["structuredContent"][0]["chunk_ref"], expected,
+            mcp_result::legacy_array(&hits)[0]["chunk_ref"],
+            expected,
             "{hits}"
         );
         writeln!(
@@ -1250,7 +1254,7 @@ fn assert_mcp_catalog_binding(cache: &Path, config: &Path, root: &Path, expected
         .unwrap();
         let neighbors = receive();
         assert!(
-            neighbors["result"]["structuredContent"][0]["text"]
+            mcp_result::legacy_array(&neighbors)[0]["text"]
                 .as_str()
                 .unwrap()
                 .contains("websitefirsthelix")
