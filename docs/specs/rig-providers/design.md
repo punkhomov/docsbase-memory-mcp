@@ -177,3 +177,9 @@ read. Skip the body except on HTTP 400, where the smaller of the transport
 limit and 64 KiB applies. A truncated or invalid UTF-8 error body still
 produces a status hint. Success replies and ordinary requests keep strict
 body handling.
+
+## Delta 2026-12-20 · Версия кодеков Rig
+
+[ADR-DEP3](../dependency-refresh/design.md) обновляет `rig-core` в ADR-RIG1
+до `=0.47.2`. Граница `hybrid-remote`, использование кодеков и управление
+запросами со стороны docsbase сохраняются.

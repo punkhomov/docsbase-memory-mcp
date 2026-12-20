@@ -112,7 +112,7 @@ fn citations(hits: &[serde_json::Value]) -> Vec<serde_json::Value> {
                 "heading_path": hit["heading_path"],
                 "lines": hit["lines"],
             });
-            // Rig enables serde_json/preserve_order through feature unification.
+            // hybrid-remote enables serde_json/preserve_order.
             // JSON object order is not part of the retrieval contract; keep the
             // same canonical snapshots in lean and remote builds. Array order
             // (ranking and line ranges) remains significant.

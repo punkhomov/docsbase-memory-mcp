@@ -20,7 +20,7 @@ pub(super) struct OpenRouterCodec(OpenAIConfig);
 
 impl OpenRouterCodec {
     pub(super) fn new(key: &str) -> Self {
-        // Rig 0.45's OpenRouter dialect inherits "no rerank". The existing
+        // Rig's OpenRouter dialect inherits "no rerank". The existing
         // docsbase endpoint/fixtures establish this gateway's rerank contract.
         let mut dialect = OPENROUTER;
         dialect.quirks.rerank.path = "/rerank";

@@ -10,7 +10,7 @@ use docsbase_memory::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
-// rig enables serde_json/preserve_order in cli-full. Wire object key order is
+// hybrid-remote enables serde_json/preserve_order in cli-full. Wire object key order is
 // immaterial; normalize both map implementations without losing numeric tokens.
 fn canonical(value: Value) -> Value {
     match value {
