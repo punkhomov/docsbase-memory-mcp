@@ -102,3 +102,8 @@ small model HTTP 400 responses get an extra JSON check, capped at 64 KiB.
 Ruling: 891 cli-full library tests and 66 focused integration tests passed.
 The hybrid-remote probe suite, lean offline check, formatting and strict
 Clippy checks passed. These tests used local fixtures without live inference.
+Ruling: final review found that an unreadable HTTP error body could hide
+an available status. A loopback HTTP 402 with invalid UTF-8 reproduced the
+network hint. Preserve non-200 status for probes, read only bounded HTTP 400
+error bodies and keep strict handling for successes and ordinary requests.
+The loopback test also covers truncation and overflow.

@@ -474,12 +474,16 @@ impl super::remote::AsyncReranker for OpenRouterReranker {
     }
 }
 
+/// Only model probes use error bodies, for a more specific HTTP 400 hint.
+const MAX_DIAGNOSTIC_BYTES: usize = 64 * 1024;
+
 /// Runtime-free reqwest transport with an explicitly bounded DNS resolver.
 pub struct ReqwestTransport {
     http: reqwest::Client,
     max_response_bytes: u64,
     attempt_timeout: Duration,
     sync_bridge: Option<Arc<crate::daemon::remote::SyncBridge>>,
+    probe: bool,
 }
 
 impl ReqwestTransport {
@@ -497,6 +501,13 @@ impl ReqwestTransport {
         let mut transport = Self::with_settings(settings.settings(), resolver)?;
         transport.sync_bridge = blocking::bridge();
         Ok(transport)
+    }
+
+    pub(crate) fn for_probe() -> Result<Self> {
+        Ok(Self {
+            probe: true,
+            ..Self::new()?
+        })
     }
 
     /// Construct a runtime-free client with explicitly owned policy and resolver.
@@ -523,7 +534,33 @@ impl ReqwestTransport {
             max_response_bytes: settings.max_response_bytes,
             attempt_timeout: Duration::from_millis(settings.attempt_timeout_ms),
             sync_bridge: None,
+            probe: false,
         })
+    }
+
+    async fn response(
+        &self,
+        response: reqwest::Response,
+        maximum: u64,
+    ) -> Result<TransportResponse> {
+        let status = response.status().as_u16();
+        if !self.probe || status == 200 {
+            return read_response(response, maximum).await;
+        }
+        // The HTTP status is authoritative even if the optional hint is
+        // truncated, oversized or invalid UTF-8. No probe uses Retry-After.
+        let mut failure = TransportResponse {
+            status,
+            body: String::new(),
+            retry_after: None,
+        };
+        if status == 400
+            && let Ok(reply) =
+                read_response(response, maximum.min(MAX_DIAGNOSTIC_BYTES as u64)).await
+        {
+            failure.body = reply.body;
+        }
+        Ok(failure)
     }
 
     fn block_on<T>(&self, future: impl Future<Output = Result<T>>) -> Result<T> {
@@ -574,7 +611,8 @@ impl super::remote::AsyncTransport for ReqwestTransport {
             let response = send.send().await.map_err(|error| {
                 Error::internal_with_source("remote request failed", error.without_url())
             })?;
-            read_response(response, self.max_response_bytes.min(maximum)).await
+            self.response(response, self.max_response_bytes.min(maximum))
+                .await
         })
     }
 }
@@ -646,7 +684,7 @@ impl Transport for ReqwestTransport {
             let response = request.send().await.map_err(|error| {
                 Error::internal_with_source("remote request failed", error.without_url())
             })?;
-            read_response(response, self.max_response_bytes).await
+            self.response(response, self.max_response_bytes).await
         })
     }
 }
@@ -678,6 +716,65 @@ mod transport_tests {
             .unwrap();
         assert!(length < 4096);
         socket.read_exact(&mut vec![0; length]).await.unwrap();
+    }
+
+    async fn post_fixture(
+        transport: &ReqwestTransport,
+        status: u16,
+        length: usize,
+        body: &'static [u8],
+    ) -> Result<TransportResponse> {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let request = WireRequest {
+            url: format!("http://{}/embeddings", listener.local_addr().unwrap()),
+            headers: vec![],
+            body: "{}".into(),
+        };
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            receive_request(&mut socket).await;
+            let mut reply = format!(
+                "HTTP/1.1 {status} Test\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+            )
+            .into_bytes();
+            reply.extend_from_slice(body);
+            socket.write_all(&reply).await.unwrap();
+        });
+        let result = transport
+            .post_json_limited(&request, Duration::from_secs(3), 64)
+            .await;
+        tokio::time::timeout(Duration::from_secs(4), server)
+            .await
+            .unwrap()
+            .unwrap();
+        result
+    }
+
+    #[tokio::test]
+    async fn openrouter_probe_preserves_status_on_unreadable_error_bodies() {
+        let probe = ReqwestTransport::for_probe().unwrap();
+        for (status, length, body, hint) in [
+            (402, 1, b"\xff".as_slice(), "credits"),
+            (429, 20, b"truncated", "rate limit"),
+            (400, 65, &[b'x'; 65], "invalid request"),
+            (400, 1, b"\xff", "invalid request"),
+            (
+                400,
+                36,
+                br#"{"error":{"code":"model_not_found"}}"#,
+                "model unavailable",
+            ),
+        ] {
+            let reply = post_fixture(&probe, status, length, body).await;
+            let text = Probe::Embed.check(reply).unwrap_err().to_string();
+            assert!(
+                text.contains(&format!("HTTP {status}")) && text.contains(hint),
+                "{text}"
+            );
+        }
+        assert!(post_fixture(&probe, 200, 1, b"\xff").await.is_err());
+        let strict = ReqwestTransport::new().unwrap();
+        assert!(post_fixture(&strict, 402, 1, b"\xff").await.is_err());
     }
 
     #[tokio::test]
@@ -856,9 +953,7 @@ impl Probe {
 /// Some gateways wrap a model outage in an otherwise generic HTTP 400.
 /// Match known signals only. Never relay a raw upstream message.
 fn unavailable_model(body: &str) -> bool {
-    // The transport owns the response limit. Skip the optional JSON tree for
-    // larger errors and keep the generic HTTP 400 diagnostic.
-    const MAX_DIAGNOSTIC_BYTES: usize = 64 * 1024;
+    // Enforce the same bound for injected transports.
     if body.len() > MAX_DIAGNOSTIC_BYTES {
         return false;
     }

@@ -210,7 +210,7 @@ impl Provisioner for OpenrouterProvisioner {
         let mut lines = status_row(PROVIDER_OPENROUTER, &config.providers);
         #[cfg(feature = "hybrid-remote")]
         {
-            let transport = crate::hybrid::openrouter::ReqwestTransport::new()?;
+            let transport = crate::hybrid::openrouter::ReqwestTransport::for_probe()?;
             probe_openrouter_key(&transport)?;
             lines.push("openrouter: key probe accepted (not stored)".to_owned());
         }
@@ -222,7 +222,7 @@ impl Provisioner for OpenrouterProvisioner {
     fn install(&self, _force: bool) -> Result<InstallOutcome> {
         #[cfg(feature = "hybrid-remote")]
         {
-            let transport = crate::hybrid::openrouter::ReqwestTransport::new()?;
+            let transport = crate::hybrid::openrouter::ReqwestTransport::for_probe()?;
             probe_openrouter_key(&transport)?;
             Ok(InstallOutcome {
                 lines: vec![

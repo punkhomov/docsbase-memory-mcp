@@ -171,3 +171,9 @@ Only inspect HTTP 400 bodies on model probes, up to 64 KiB. Look for
 `error.metadata.raw`. Fall back to the generic request hint on malformed,
 larger or unrecognized replies. Keep success decoding, search retries,
 generation and local readiness checks unchanged.
+
+The probe transport preserves non-200 status even if the body cannot be
+read. Skip the body except on HTTP 400, where the smaller of the transport
+limit and 64 KiB applies. A truncated or invalid UTF-8 error body still
+produces a status hint. Success replies and ordinary requests keep strict
+body handling.
