@@ -61,3 +61,15 @@
   temporary guide, allow at most four turns and require a cited answer.
 - SC-5. Cover the probe offline, document manual commands and distinguish
   observed generation results from separate retrieval failures.
+
+## Delta 2026-12-20 · RIG4
+
+- FR-14. For OpenRouter CLI key, embed and rerank probes, identify the
+  operation and give actionable hints for HTTP and transport failures.
+  Preserve the HTTP status when available. Distinguish access, credit,
+  rate, request, model and service failures. Keep keys, raw responses and
+  transport details out of these errors. Reject malformed keys before sending.
+  Preserve single attempts and stop before configuration writes on failure.
+- SC-6. Exercise the failure classes offline, including generic and degraded
+  HTTP 400 replies, a large body, redaction, request counts and a CLI refusal
+  without a write. Document the difference between key and model checks.

@@ -741,6 +741,14 @@ mod transport_tests {
     }
 }
 
+/// Validate the key with a single zero-token request before writing config.
+pub(crate) fn probe_openrouter_key(transport: &dyn Transport) -> Result<()> {
+    let key = probe_credential()?;
+    let headers = [("Authorization".to_owned(), format!("Bearer {key}"))];
+    Probe::Key.check(transport.get_json(&format!("{BASE_URL}/key"), &headers))?;
+    Ok(())
+}
+
 /// One embed POST, single-shot (no retry wrapper).
 #[cfg(feature = "hybrid-remote")]
 pub(crate) fn probe_embedding_with(
@@ -757,15 +765,7 @@ pub(crate) fn probe_embedding_with(
     });
     let body = serde_json::to_string(&request)
         .map_err(|err| Error::internal_with_source("encode probe embed", err))?;
-    let response = transport
-        .post_json(&url, &bearer_headers()?, &body)
-        .map_err(|err| Error::Admission {
-            message: format!(
-                "probe embed failed: {}; check the network and retry",
-                err.inner_message()
-            ),
-        })?;
-    classify_probe_status(response.status, "embed")?;
+    let response = Probe::Embed.check(transport.post_json(&url, &bearer_headers()?, &body))?;
     let parsed: serde_json::Value = serde_json::from_str(&response.body)
         .map_err(|err| Error::internal_with_source("incompatible OpenRouter probe schema", err))?;
     let width_ok = parsed["data"]
@@ -790,18 +790,11 @@ pub(crate) fn probe_reranker_with(
     let documents = ["probe".to_owned(), "docsbase".to_owned()];
     let expected = documents.len();
     // Share the search codec, but keep probe transport single-shot.
-    let prepared = super::rig_codec::OpenRouterCodec::new(&probe_key()?)
+    let prepared = super::rig_codec::OpenRouterCodec::new(&probe_credential()?)
         .prepare_rerank(model, "docsbase", &documents, expected)?;
     let request = &prepared.request;
-    let response = transport
-        .post_json(&request.url, &request.headers, &request.body)
-        .map_err(|err| Error::Admission {
-            message: format!(
-                "probe rerank failed: {}; check the network and retry",
-                err.inner_message()
-            ),
-        })?;
-    classify_probe_status(response.status, "rerank")?;
+    let response =
+        Probe::Rerank.check(transport.post_json(&request.url, &request.headers, &request.body))?;
     let count = prepared.decode(&response.body)?.len();
     if count != expected {
         return Err(Error::internal(format!(
@@ -811,24 +804,76 @@ pub(crate) fn probe_reranker_with(
     Ok(())
 }
 
-/// Maps probe HTTP statuses to admission errors (single-shot: no retry).
-#[cfg(feature = "hybrid-remote")]
-fn classify_probe_status(status: u16, stage: &str) -> crate::error::Result<()> {
-    match status {
-        200 => Ok(()),
-        401 | 403 => Err(Error::Admission {
-            message: format!(
-                "probe {stage} was rejected (HTTP {status}); check OPENROUTER_API_KEY"
-            ),
-        }),
-        other => Err(Error::Admission {
-            message: format!("probe {stage} returned HTTP {other}; check the network and retry"),
-        }),
+enum Probe {
+    Key,
+    Embed,
+    Rerank,
+}
+
+impl Probe {
+    /// Keep provider text and transport details out of CLI diagnostics.
+    /// A probe never retries or sleeps, even when the server asks it to wait.
+    fn check(self, reply: Result<TransportResponse>) -> Result<TransportResponse> {
+        let stage = match self {
+            Self::Key => "key",
+            Self::Embed => "embed",
+            Self::Rerank => "rerank",
+        };
+        let response = reply.map_err(|err| {
+            let hint = match err {
+                Error::Admission { .. } => "blocked locally. Check transport and response limits",
+                _ => "transport failure. Check the network and TLS settings before retrying",
+            };
+            Error::Admission {
+                message: format!("OpenRouter {stage} probe: {hint}"),
+            }
+        })?;
+        let status = response.status;
+        let model_probe = !matches!(self, Self::Key);
+        let hint = match status {
+            200 => return Ok(response),
+            401 => "authentication failed. Check OPENROUTER_API_KEY",
+            402 => "billing or quota limit. Check account credits and spending limits",
+            403 => "access denied. Check OPENROUTER_API_KEY permissions and provider policy",
+            429 => "rate limit reached. Retry later",
+            408 | 504 | 524 => "request timed out. Retry later",
+            404 if !model_probe => "key endpoint not found. Check OpenRouter service status",
+            404 => "model unavailable. Check the model ID and access for this operation",
+            400 if model_probe && unavailable_model(&response.body) => {
+                "model unavailable for this operation. Choose another model or retry later"
+            }
+            400 | 422 => "invalid request. Check the request parameters",
+            413 => "request too large. Check the provider input limit",
+            500..=599 => "provider unavailable. Check service status before retrying",
+            _ => "unexpected response. Check OpenRouter service status",
+        };
+        Err(Error::Admission {
+            message: format!("OpenRouter {stage} probe (HTTP {status}): {hint}"),
+        })
     }
 }
 
-#[cfg(feature = "hybrid-remote")]
-fn probe_key() -> Result<String> {
+/// Some gateways wrap a model outage in an otherwise generic HTTP 400.
+/// Match known signals only. Never relay a raw upstream message.
+fn unavailable_model(body: &str) -> bool {
+    // The transport owns the response limit. Skip the optional JSON tree for
+    // larger errors and keep the generic HTTP 400 diagnostic.
+    const MAX_DIAGNOSTIC_BYTES: usize = 64 * 1024;
+    if body.len() > MAX_DIAGNOSTIC_BYTES {
+        return false;
+    }
+    let Ok(envelope) = serde_json::from_str::<serde_json::Value>(body) else {
+        return false;
+    };
+    let error = &envelope["error"];
+    error["code"] == "model_not_found"
+        || [&error["message"], &error["metadata"]["raw"]]
+            .into_iter()
+            .filter_map(serde_json::Value::as_str)
+            .any(|text| text.contains("DEGRADED function cannot be invoked"))
+}
+
+fn probe_credential() -> Result<String> {
     let key = std::env::var("OPENROUTER_API_KEY").map_err(|_| Error::Admission {
         message: "OPENROUTER_API_KEY is not set; export it to use OpenRouter".to_owned(),
     })?;
@@ -844,7 +889,7 @@ fn probe_key() -> Result<String> {
 /// (FR-3).
 #[cfg(feature = "hybrid-remote")]
 pub(crate) fn bearer_headers() -> crate::error::Result<Vec<(String, String)>> {
-    let key = probe_key()?;
+    let key = probe_credential()?;
     Ok(vec![
         ("Authorization".to_owned(), format!("Bearer {key}")),
         ("X-Title".to_owned(), X_TITLE.to_owned()),

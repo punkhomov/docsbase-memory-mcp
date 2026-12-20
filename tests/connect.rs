@@ -253,6 +253,28 @@ fn unsupported_provider_name_is_an_admission() {
 }
 
 #[test]
+#[cfg(feature = "hybrid-remote")]
+fn openrouter_invalid_key_fails_before_connect_can_write_config() {
+    let env = Env::new();
+    let output = env
+        .cmd()
+        .env("OPENROUTER_API_KEY", "private-test-key\n")
+        .args(["connect", "openrouter"])
+        .assert()
+        .failure()
+        .get_output()
+        .clone();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("OPENROUTER_API_KEY") && stderr.contains("invalid"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("private-test-key"));
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("private-test-key"));
+    assert!(!env.config.path().join("config.toml").exists());
+}
+
+#[test]
 fn contextual_chat_readiness_does_not_send_a_probe_or_print_credentials() {
     let env = Env::new();
     std::fs::write(env.config.path().join("config.toml"),"[providers.compatible.profiles.team]\nbase_url='https://service.example/v1'\ntool_models=['org/model']\n").unwrap();

@@ -154,3 +154,20 @@ The two [manual tests](../../MCP.md#live-checks-for-ask_docs) share the
 daemon fixture and check the model, answer and host source. The Inception
 test requires `DOCSBASE_INCEPTION_SMOKE_MODEL=mercury-3` before creating the
 fixture. Each test selects its own provider.
+
+## Delta 2026-12-20 · RIG4
+
+The three OpenRouter probes share credential validation and a status
+classifier in the OpenRouter adapter. Map transport failures and non-200
+replies to admission errors with fixed text. Use the
+[OpenRouter error guide](https://openrouter.ai/docs/api_reference/errors-and-debugging)
+for status meanings. A 404 on the key endpoint needs different advice from
+a 404 on a model request.
+
+Only inspect HTTP 400 bodies on model probes, up to 64 KiB. Look for
+`error.code` equal to `model_not_found` or the
+[observed outage](../../MCP.md#live-checks-for-ask_docs) text
+`DEGRADED function cannot be invoked` in `error.message` or
+`error.metadata.raw`. Fall back to the generic request hint on malformed,
+larger or unrecognized replies. Keep success decoding, search retries,
+generation and local readiness checks unchanged.
