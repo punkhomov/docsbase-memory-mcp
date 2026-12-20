@@ -143,3 +143,14 @@ degradations from each actual search across reloads. ANN exact fallback still
 performs dense search. A failed remote stage remains an error. Scripted
 comparisons verify the same source and read count, without estimating model
 behavior on a real provider.
+
+## Delta 2026-12-20 · RIG3
+
+Use the search codec to prepare and decode the OpenRouter rerank probe.
+Derive `top_n` and the expected result count from the same document array.
+Keep the direct transport call and probe status handling to avoid retries.
+
+The two [manual tests](../../MCP.md#live-checks-for-ask_docs) share the
+daemon fixture and check the model, answer and host source. The Inception
+test requires `DOCSBASE_INCEPTION_SMOKE_MODEL=mercury-3` before creating the
+fixture. Each test selects its own provider.

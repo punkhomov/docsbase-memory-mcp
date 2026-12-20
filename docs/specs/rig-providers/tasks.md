@@ -19,3 +19,8 @@ Completion contract: FR-1–FR-7 / SC-1–SC-3; подробные резуль�
 - [x] Expose stage guidance, accurate tool limits and valid evidence (FR-11).
 - [x] Document route selection, migration and support levels.
 - [ ] Native acceptance on the reviewed PR (SC-4).
+
+## Delta 2026-12-20 · RIG3
+
+- [x] Fix the single-shot rerank probe and cover incomplete replies (FR-12).
+- [x] Add the opt-in Inception test and document live results (FR-13, SC-5).

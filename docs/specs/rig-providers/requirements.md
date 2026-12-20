@@ -50,3 +50,14 @@
 - SC-4. Deterministic provider, daemon, CLI, configuration and offline tests,
   strict Clippy and required native CI. Live availability and gains from prompt
   changes require separate measurements.
+
+## Delta 2026-12-20 · RIG3
+
+- FR-12. The OpenRouter rerank probe sends two distinct synthetic documents
+  and requests both scores in one attempt. Reject missing or duplicate
+  indices before accepting the model.
+- FR-13. Add an ignored `ask_docs` test for Inception Mercury 3 that requires
+  explicit billing opt-in. Keep the OpenRouter test free-only. Both use a
+  temporary guide, allow at most four turns and require a cited answer.
+- SC-5. Cover the probe offline, document manual commands and distinguish
+  observed generation results from separate retrieval failures.
