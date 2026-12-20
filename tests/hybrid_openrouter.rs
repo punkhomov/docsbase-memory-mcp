@@ -512,6 +512,22 @@ fn rig_migration_preserves_shuffled_embedding_indices() {
 }
 
 #[test]
+fn embedding_decode_preserves_rounding_at_an_f32_midpoint() {
+    let mock = MockTransport::default();
+    // Exactly halfway between f32 values 0x3c13a01d and 0x3c13a01e.
+    // Parsing and re-encoding the provider JSON must preserve the tie.
+    mock.push(
+        200,
+        r#"{"data":[{"index":0,"embedding":[0.0090103424154222011566162109375]}]}"#,
+        None,
+    );
+    let client = make_client(&mock);
+    let vectors =
+        blocking::enter(|| client.embed_texts("test", 1, false, &["input".into()])).expect("embed");
+    assert_eq!(vectors[0][0].to_bits(), 0x3c13_a01e);
+}
+
+#[test]
 fn rig_migration_rejects_nonrepresentable_f32_vectors_and_scores() {
     let mock = MockTransport::default();
     mock.push(200, r#"{"data":[{"index":0,"embedding":[1e100]}]}"#, None);
