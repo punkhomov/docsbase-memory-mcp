@@ -427,3 +427,13 @@
 - **SC-14:** Повторить ru_morph diagnostic, unchanged-baseline gate, MSRV1.88
   cli-full suite, fmt/clippy и native docs/linux/macos/windows. Отдельно измерить
   release no-refill/refill/budget сценарии без paid/live API.
+
+## Delta 2026-12-20 · K1 · #117
+
+- FR-26. Select exact hits from borrowed cached rows with O(min(fetch, rows))
+  candidate storage. Preserve cosine score bits, descending score and ascending
+  chunk ID order, empty-query rejection, zero-fetch behavior and validation of
+  every candidate for positive fetch. Leave ANN, filters and fusion unchanged.
+- SC-15. Compare against the original full sort, including late ties and
+  oversized requests. Measure selection memory and timing on fixed inputs,
+  including 2048 dimensions. Keep the search baseline unchanged.

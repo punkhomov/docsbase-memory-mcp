@@ -324,3 +324,15 @@ Work budget ограничивает final/source candidate widths и число
 не становится принудительно прерываемым. Scope permit живёт только до payload;
 числовые bounded candidate lists не содержат full text. Нет shared mutable
 planner/cache, межзапросных cursor или новых invalidation callbacks.
+
+## Delta 2026-12-20 · K1 · #117
+
+For cached exact rows, borrow each vector and reuse the streaming `TopK`
+heap when there are more rows than requested. Only that branch reserves
+`fetch` entries. When all rows fit, score directly into the result vector.
+Both paths share the dimension check, cosine computation and final in-place
+sort. Equal sort keys imply identical chunk IDs and score bits.
+
+[Measurements](reports/exact-top-k-2026-12-20.md) cover selection only.
+Filtered scans already use a bounded heap. Adaptive planning, ANN filtering
+and pagination remain separate work.
