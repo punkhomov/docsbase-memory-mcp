@@ -28,6 +28,9 @@ impl Fixture {
     pub(super) fn with_global(stages: HybridStages, global: &str) -> Self {
         let cache = tempfile::tempdir().expect("cache");
         let root = tempfile::tempdir().expect("project");
+        // TMPDIR can be inside a checkout. Keep even live ask_docs reads
+        // inside this synthetic project when registration looks for Git roots.
+        std::fs::create_dir(root.path().join(".git")).expect("fixture Git boundary");
         std::fs::write(
             root.path().join("guide.md"),
             "# Guide\n\nold widgets text\n",
@@ -61,6 +64,11 @@ impl Fixture {
         let project = {
             let mut db = shared.db();
             let project = registry::ensure_project(&mut db, root.path()).expect("project");
+            assert_eq!(
+                project.canonical_root,
+                root.path().canonicalize().expect("fixture root"),
+                "refusing to index outside the synthetic project"
+            );
             tools::run_project_index(&mut db, cache.path(), &project, &Config::default())
                 .expect("index");
             registry::project_by_id(&db, project.id)

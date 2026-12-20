@@ -89,3 +89,7 @@ reranking remains unverified for that model. No TLS changes shipped.
 Ruling: review found malformed keys could trigger an internal encoding
 error. A regression reproduced this with a trailing newline. Both model
 probes now reject invalid keys as admission errors before transport.
+Ruling: final review identified project discovery above a nested temporary
+directory. An offline test with a synthetic Git parent read the parent's
+guide. Give the fixture its own Git boundary and verify the registered
+root before indexing.
