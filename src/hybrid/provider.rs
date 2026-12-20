@@ -724,7 +724,7 @@ impl Provider for OpenrouterProvider {
     fn probe_embedding(&self, cfg: &EmbeddingCfg) -> Result<()> {
         #[cfg(feature = "hybrid-remote")]
         {
-            let transport = super::openrouter::ReqwestTransport::new()?;
+            let transport = super::openrouter::ReqwestTransport::for_probe()?;
             super::openrouter::probe_embedding_with(&transport, &cfg.model, cfg.dimensions)
         }
         #[cfg(not(feature = "hybrid-remote"))]
@@ -737,7 +737,7 @@ impl Provider for OpenrouterProvider {
     fn probe_reranker(&self, cfg: &RerankerCfg) -> Result<()> {
         #[cfg(feature = "hybrid-remote")]
         {
-            let transport = super::openrouter::ReqwestTransport::new()?;
+            let transport = super::openrouter::ReqwestTransport::for_probe()?;
             super::openrouter::probe_reranker_with(&transport, &cfg.model)
         }
         #[cfg(not(feature = "hybrid-remote"))]

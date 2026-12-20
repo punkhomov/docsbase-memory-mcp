@@ -11,6 +11,8 @@ use crate::error::{Error, Result};
 use crate::hybrid::config::{
     PROVIDER_FASTEMBED, PROVIDER_OPENROUTER, ProviderState, provider_status,
 };
+#[cfg(feature = "hybrid-remote")]
+use crate::hybrid::openrouter::probe_openrouter_key;
 
 /// `docsbase connect` arguments.
 #[derive(Debug, Args)]
@@ -208,7 +210,7 @@ impl Provisioner for OpenrouterProvisioner {
         let mut lines = status_row(PROVIDER_OPENROUTER, &config.providers);
         #[cfg(feature = "hybrid-remote")]
         {
-            let transport = crate::hybrid::openrouter::ReqwestTransport::new()?;
+            let transport = crate::hybrid::openrouter::ReqwestTransport::for_probe()?;
             probe_openrouter_key(&transport)?;
             lines.push("openrouter: key probe accepted (not stored)".to_owned());
         }
@@ -220,7 +222,7 @@ impl Provisioner for OpenrouterProvisioner {
     fn install(&self, _force: bool) -> Result<InstallOutcome> {
         #[cfg(feature = "hybrid-remote")]
         {
-            let transport = crate::hybrid::openrouter::ReqwestTransport::new()?;
+            let transport = crate::hybrid::openrouter::ReqwestTransport::for_probe()?;
             probe_openrouter_key(&transport)?;
             Ok(InstallOutcome {
                 lines: vec![
@@ -242,54 +244,6 @@ impl Provisioner for OpenrouterProvisioner {
         table.insert("enabled".to_owned(), toml::Value::Boolean(true));
         table
     }
-}
-
-/// Validates `OPENROUTER_API_KEY` with a zero-token `GET /api/v1/key` probe
-/// (FR-3). Writes the provider entry only when `write` is set (`--check` must
-/// not touch the config). The key is never stored or logged.
-///
-/// # Errors
-/// Returns [`Error::Admission`] for a missing/empty key, 401/403 (check the
-/// key), transport failures (retry) or any other status.
-#[cfg(feature = "hybrid-remote")]
-fn probe_openrouter_key(transport: &dyn crate::hybrid::wire::Transport) -> Result<()> {
-    use crate::hybrid::openrouter::BASE_URL;
-
-    let key = std::env::var("OPENROUTER_API_KEY").map_err(|_| Error::Admission {
-        message: "OPENROUTER_API_KEY is not set; export it before `docsbase connect openrouter`"
-            .to_owned(),
-    })?;
-    if key.trim().is_empty() {
-        return Err(Error::Admission {
-            message: "OPENROUTER_API_KEY is empty".to_owned(),
-        });
-    }
-    let headers = vec![("Authorization".to_owned(), format!("Bearer {key}"))];
-    let response = transport
-        .get_json(&format!("{BASE_URL}/key"), &headers)
-        .map_err(|err| Error::Admission {
-            message: format!(
-                "key probe failed: {}; check the network and retry",
-                err.inner_message()
-            ),
-        })?;
-    match response.status {
-        200 => {}
-        401 | 403 => {
-            return Err(Error::Admission {
-                message: format!(
-                    "OPENROUTER_API_KEY was rejected (HTTP {}); check the key",
-                    response.status
-                ),
-            });
-        }
-        other => {
-            return Err(Error::Admission {
-                message: format!("key probe returned HTTP {other}; retry"),
-            });
-        }
-    }
-    Ok(())
 }
 
 /// `fastembed` provisioning: install the pinned ONNX Runtime and record its
@@ -756,7 +710,7 @@ mod tests {
     #[cfg(feature = "hybrid-remote")]
     #[test]
     #[allow(unsafe_code)] // test-only env mutation, serialized by env_guard
-    fn openrouter_probe_401_is_admission_and_writes_nothing() {
+    fn openrouter_probe_reports_key_failures_and_writes_nothing() {
         let _guard = env_guard();
         let dir = tempfile::TempDir::new().expect("tmp");
         let old = std::env::var_os("DOCSBASE_CONFIG_DIR");
@@ -765,18 +719,32 @@ mod tests {
             std::env::set_var("DOCSBASE_CONFIG_DIR", dir.path());
             std::env::set_var("OPENROUTER_API_KEY", "bad-key");
         }
-        let transport = FakeKeyTransport {
-            calls: std::sync::Mutex::new(Vec::new()),
-            status: 401,
-            transport_error: false,
-        };
-        let err = probe_openrouter_key(&transport).expect_err("401 rejected");
-        assert!(matches!(err, Error::Admission { .. }), "{err:?}");
-        let text = format!("{err}");
-        assert!(text.contains("OPENROUTER_API_KEY"), "{text}");
+        for (status, hint) in [
+            (401, "OPENROUTER_API_KEY"),
+            (402, "credits"),
+            (403, "OPENROUTER_API_KEY"),
+            (404, "endpoint"),
+            (429, "rate limit"),
+            (503, "provider unavailable"),
+        ] {
+            let transport = FakeKeyTransport {
+                calls: std::sync::Mutex::new(Vec::new()),
+                status,
+                transport_error: false,
+            };
+            let err = probe_openrouter_key(&transport).expect_err("probe rejected");
+            assert!(matches!(err, Error::Admission { .. }));
+            let text = err.to_string();
+            assert!(
+                text.contains(&format!("HTTP {status}")) && text.contains(hint),
+                "{text}"
+            );
+            assert!(!text.contains("model") && !text.contains("bad-key"));
+            assert_eq!(transport.calls.lock().expect("calls").len(), 1);
+        }
         assert!(
             !dir.path().join("config.toml").exists(),
-            "nothing written on 401"
+            "nothing written on failure"
         );
         match old {
             Some(value) => unsafe {

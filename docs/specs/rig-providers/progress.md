@@ -93,3 +93,17 @@ Ruling: final review identified project discovery above a nested temporary
 directory. An offline test with a synthetic Git parent read the parent's
 guide. Give the fixture its own Git boundary and verify the registered
 root before indexing.
+
+2026-12-20 · Task RIG4: complete (FR-14, SC-6).
+Ruling: regressions reproduced misleading retry advice on HTTP 402, a network
+hint on a degraded model and disclosure of transport details. The key and
+both model probes now share fixed hints and credential validation. Only
+small model HTTP 400 responses get an extra JSON check, capped at 64 KiB.
+Ruling: 891 cli-full library tests and 66 focused integration tests passed.
+The hybrid-remote probe suite, lean offline check, formatting and strict
+Clippy checks passed. These tests used local fixtures without live inference.
+Ruling: final review found that an unreadable HTTP error body could hide
+an available status. A loopback HTTP 402 with invalid UTF-8 reproduced the
+network hint. Preserve non-200 status for probes, read only bounded HTTP 400
+error bodies and keep strict handling for successes and ordinary requests.
+The loopback test also covers truncation and overflow.

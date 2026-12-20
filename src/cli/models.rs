@@ -2006,7 +2006,7 @@ mod tests {
                 .expect("calls")
                 .push((url.to_owned(), body.to_owned()));
             if self.fail_transport {
-                return Err(Error::internal("connection reset"));
+                return Err(Error::internal("connection reset at private-host"));
             }
             let (status, body) = if url.contains("/embeddings") {
                 (self.embed_status, &self.embed_body)
@@ -2128,6 +2128,65 @@ mod tests {
 
     #[cfg(feature = "hybrid-remote")]
     #[test]
+    fn openrouter_probe_distinguishes_model_failures_without_echoing_provider_text() {
+        let degraded = r#"{"error":{"code":400,"message":"Provider returned error","metadata":{"raw":"DEGRADED function cannot be invoked private-input"}}}"#;
+        let rejected = r#"{"error":{"message":"bad dimensions private-input"}}"#;
+        let oversized = format!("{degraded}{}", " ".repeat(64 * 1024));
+        for (status, body, hint) in [
+            (400, degraded, "model unavailable"),
+            (
+                400,
+                r#"{"error":{"message":"DEGRADED function cannot be invoked"}}"#,
+                "model unavailable",
+            ),
+            (
+                400,
+                r#"{"error":{"code":"model_not_found"}}"#,
+                "model unavailable",
+            ),
+            (400, rejected, "invalid request"),
+            (400, oversized.as_str(), "invalid request"),
+            (400, "private-input", "invalid request"),
+            (401, degraded, "OPENROUTER_API_KEY"),
+            (402, rejected, "credits"),
+            (403, rejected, "permission"),
+            (404, rejected, "model unavailable"),
+            (413, rejected, "too large"),
+            (429, degraded, "rate limit"),
+            (503, rejected, "provider unavailable"),
+            (504, rejected, "timed out"),
+            (418, rejected, "unexpected"),
+        ] {
+            let fake = ProbeFake {
+                embed_status: status,
+                embed_body: body.into(),
+                rerank_status: status,
+                rerank_body: body.into(),
+                fail_transport: false,
+                calls: Mutex::new(Vec::new()),
+            };
+            with_env("OPENROUTER_API_KEY", "private-key", || {
+                for (stage, dims, window) in
+                    [("embed", Some(128), None), ("rerank", None, Some(50))]
+                {
+                    let err = probe_openrouter_singleshot_with(&fake, "m/test", dims, window)
+                        .expect_err("probe must fail");
+                    assert!(matches!(err, Error::Admission { .. }));
+                    let text = err.to_string();
+                    assert!(
+                        text.contains(stage) && text.contains(&format!("HTTP {status}")),
+                        "{text}"
+                    );
+                    assert!(text.contains(hint), "{text}");
+                    assert!(!text.contains("private-") && !text.contains("network"));
+                }
+            });
+            assert_eq!(fake.calls.lock().expect("calls").len(), 2);
+        }
+    }
+
+    #[cfg(feature = "hybrid-remote")]
+    #[test]
     fn openrouter_probe_401_is_admission_check_key() {
         let fake = ProbeFake {
             embed_status: 401,
@@ -2164,8 +2223,11 @@ mod tests {
             let window = None;
             let err = probe_openrouter_singleshot_with(&fake, model, dims, window)
                 .expect_err("transport");
-            assert!(err.to_string().contains("retry"), "{err}");
+            let text = err.to_string();
+            assert!(text.contains("network") && text.contains("retry"), "{text}");
+            assert!(!text.contains("private-host"));
         });
+        assert_eq!(fake.calls.lock().expect("calls").len(), 1);
     }
 
     #[cfg(feature = "hybrid-remote")]

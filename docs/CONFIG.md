@@ -373,6 +373,32 @@ until the backfill completes. `rerank = false` disables only the rerank
 stage - the order is then whatever `ranking` selects (`"lexical"` = strict
 BM25). [RRF settings](#reciprocal-rank-fusion)
 
+### Troubleshooting OpenRouter checks
+
+In builds with `hybrid-remote`, `docsbase connect openrouter --check`
+validates the key without spending tokens or writing configuration. A model
+can still be unavailable with a valid key. For an OpenRouter pin,
+`docsbase models use embed` and `docsbase models use rerank` each send one
+small test request unless you pass `--dry-run`. A failed check stops the
+write. The CLI never retries these requests automatically.
+
+| Probe failure | What to check |
+| --- | --- |
+| HTTP 401 or 403 | Check `OPENROUTER_API_KEY` for 401 and its permissions and provider policy for 403. |
+| HTTP 402 | Check account credits and spending limits. |
+| HTTP 400 or 422 | Check request parameters such as embedding dimensions. If the CLI reports an unavailable model, try another model or retry later. |
+| HTTP 404 | For a key check, check OpenRouter service status. For embed or rerank, check the model ID and access for that operation. |
+| HTTP 429, timeout or service outage | Wait before retrying. Check service status if the problem persists. |
+| Transport failure | Check network connectivity and TLS settings. |
+
+For HTTP 400 the CLI recognizes `model_not_found` and the observed
+`DEGRADED function cannot be invoked` error on model probes. It skips this
+extra JSON check for bodies over 64 KiB. HTTP failure messages include the
+operation, status and a fixed hint. They omit the provider response and key.
+
+`docsbase connect inception --check` and `docsbase connect compatible --check`
+report local readiness without contacting a model.
+
 ## Local model and runtime provisioning
 
 Use `[provisioning.models]` for `docsbase models fetch` and

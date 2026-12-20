@@ -24,3 +24,8 @@ Completion contract: FR-1–FR-7 / SC-1–SC-3; подробные резуль�
 
 - [x] Fix the single-shot rerank probe and cover incomplete replies (FR-12).
 - [x] Add the opt-in Inception test and document live results (FR-13, SC-5).
+
+## Delta 2026-12-20 · RIG4
+
+- [x] Share credential checks and classify OpenRouter CLI probe failures (FR-14).
+- [x] Test redaction, single attempts and refusal before writes, and document recovery (SC-6).
