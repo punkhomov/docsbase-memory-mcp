@@ -1,3 +1,5 @@
+#[path = "support/mcp_result.rs"]
+mod mcp_result;
 #[path = "support/search_visibility.rs"]
 mod search_visibility;
 
@@ -647,10 +649,7 @@ fn unbound_frontend_indexes_then_searches() {
     assert_eq!(indexed["result"]["structuredContent"]["state"], "done");
 
     let search = mcp.call_tool(3, "search_docs", json!({ "query": "widgets" }));
-    assert_eq!(search["result"]["isError"], false, "search: {search}");
-    let hits = search["result"]["structuredContent"]
-        .as_array()
-        .expect("hits array");
+    let hits = mcp_result::legacy_array(&search);
     assert!(!hits.is_empty(), "hits: {search}");
 }
 

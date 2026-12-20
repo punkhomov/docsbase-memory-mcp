@@ -17,6 +17,41 @@ Client registration:
 Set the client's working directory to the project root so project-scoped
 tools bind correctly.
 
+## Reading tool results
+
+When upgrading to the server built with RMCP 3.12.1, update clients that
+read only `result.structuredContent`. A successful `search_docs` call normally
+returns an array. Its location depends on the MCP protocol version.
+
+| MCP version | Array results such as search hits and neighbors | Object results such as `status` and search with `explain: true` |
+| --- | --- | --- |
+| [2025-06-18](https://modelcontextprotocol.io/specification/2025-06-18/server/tools#structured-content) and 2025-11-25 | JSON in `content[0].text` only | `structuredContent` and JSON in `content[0].text` |
+| [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#structured-content) | `structuredContent` and JSON in `content[0].text` | Both fields |
+
+The following Python example reads a decoded JSON-RPC reply from either
+version. Handle errors first because a failed tool call can contain a
+plain-text message. An empty search returns `[]`. A missing field alone
+does not mean the search was empty.
+
+```python
+import json
+
+def read_docsbase_result(reply):
+    if "error" in reply:
+        raise RuntimeError(reply["error"])
+    result = reply["result"]
+    if result.get("isError"):
+        raise RuntimeError(result.get("structuredContent") or result["content"][0]["text"])
+    if "structuredContent" in result:
+        return result["structuredContent"]
+    return json.loads(result["content"][0]["text"])
+```
+
+Clients that already read the text block can keep doing so. The 2026-07-28
+protocol carries version and client metadata in `params._meta` on each
+request. Clients using the 2025 `initialize` handshake can keep their
+existing protocol version and use the fallback above.
+
 ## Tools
 
 | Tool | Scope | Input | Notes |

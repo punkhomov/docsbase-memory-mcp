@@ -14,6 +14,8 @@ use docsbase_memory::daemon::lifecycle::stop_daemon;
 use docsbase_memory::ipc::client::Client;
 use docsbase_memory::platform;
 
+#[path = "support/mcp_result.rs"]
+mod mcp_result;
 #[path = "support/transport.rs"]
 mod test_transport;
 
@@ -297,13 +299,11 @@ fn stale_project_hint_recovers_after_cli_index() {
     assert!(output.status.success(), "index failed: {output:?}");
 
     let after = mcp.call("search_docs", &json!({ "query": "installer" }));
-    assert_eq!(
-        after["result"]["isError"], false,
-        "frontend must recover without a restart: {after}"
-    );
     assert!(
-        after["result"]["structuredContent"].is_array(),
-        "search payload: {after}"
+        mcp_result::legacy_array(&after)
+            .iter()
+            .any(|hit| hit["path"] == "docs/a.md"),
+        "frontend must recover without a restart: {after}"
     );
 }
 

@@ -13,6 +13,8 @@ use docsbase_memory::ipc::protocol::{
 };
 use docsbase_memory::platform;
 
+#[path = "support/mcp_result.rs"]
+mod mcp_result;
 #[path = "support/transport.rs"]
 mod test_transport;
 
@@ -272,16 +274,21 @@ impl Mcp {
     }
 
     fn initialize(&mut self) {
+        self.initialize_version("2025-06-18");
+    }
+
+    fn initialize_version(&mut self, version: &str) {
         let response = self.request(&json!({
             "jsonrpc": "2.0",
             "id": 1,
             "method": "initialize",
             "params": {
-                "protocolVersion": "2025-06-18",
+                "protocolVersion": version,
                 "capabilities": {},
                 "clientInfo": { "name": "test", "version": "0" }
             }
         }));
+        assert_eq!(response["result"]["protocolVersion"], version, "{response}");
         assert_eq!(
             response["result"]["serverInfo"]["name"],
             "docsbase-memory-mcp"
@@ -298,6 +305,80 @@ impl Drop for Mcp {
 }
 
 const DOC: &str = "# Guide\n\ninstaller prose about widgets.\n";
+
+#[test]
+fn cancellation_before_initialize_keeps_the_stdio_session_open() {
+    let env = Env::new(&[]);
+    let mut mcp = Mcp::start(&env);
+    mcp.notify(&json!({
+        "jsonrpc": "2.0",
+        "method": "notifications/cancelled",
+        "params": { "requestId": 99 }
+    }));
+    mcp.initialize();
+    let reply = mcp.request(&json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" }));
+    assert_eq!(reply["id"], 2, "{reply}");
+    assert_eq!(reply["result"], json!({}), "{reply}");
+}
+
+#[test]
+fn search_output_matches_the_mcp_version() {
+    let env = Env::new(&[("docs/a.md", DOC)]);
+    let indexed = env.cmd(&daemon_bin()).arg("index").output().expect("index");
+    assert!(indexed.status.success(), "{indexed:?}");
+
+    let mut expected = None;
+    for version in ["2025-06-18", "2025-11-25", "2026-07-28"] {
+        let mut mcp = Mcp::start(&env);
+        let mut params = json!({"name":"search_docs"});
+        if version == "2026-07-28" {
+            // This lifecycle carries the version on every request, without initialize.
+            params["_meta"] = json!({
+                "io.modelcontextprotocol/protocolVersion": version,
+                "io.modelcontextprotocol/clientInfo": {"name":"test","version":"0"},
+                "io.modelcontextprotocol/clientCapabilities": {}
+            });
+        } else {
+            mcp.initialize_version(version);
+        }
+        let mut search = |id: u64, args: Value| {
+            params["arguments"] = args;
+            mcp.request(&json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":params}))
+        };
+        for (id, query) in [(2, "widgets"), (3, "unmatchedwordxyz")] {
+            let reply = search(id, json!({"query":query}));
+            let hits = if version == "2026-07-28" {
+                let text = mcp_result::success_text(&reply);
+                let hits: Vec<Value> = serde_json::from_str(text).expect("hits");
+                assert_eq!(
+                    reply["result"]["structuredContent"].as_array(),
+                    Some(&hits),
+                    "{reply}"
+                );
+                hits
+            } else {
+                mcp_result::legacy_array(&reply)
+            };
+            if query == "widgets" {
+                assert_eq!(hits[0]["path"], "docs/a.md");
+                if let Some(expected) = &expected {
+                    assert_eq!(&hits, expected, "{version}");
+                } else {
+                    expected = Some(hits);
+                }
+            } else {
+                assert!(hits.is_empty(), "{reply}");
+            }
+        }
+
+        let explained = search(4, json!({"query":"widgets","explain":true}));
+        let text = mcp_result::success_text(&explained);
+        let object: Value = serde_json::from_str(text).expect("explained search");
+        assert_eq!(explained["result"]["structuredContent"], object);
+        assert_eq!(object["hits"][0]["path"], "docs/a.md");
+        assert!(object["meta"].is_object());
+    }
+}
 
 #[test]
 fn initialize_and_list_tools() {
@@ -641,19 +722,15 @@ fn query_mode_defaults_and_invalid_values_through_real_mcp() {
             "jsonrpc":"2.0","id":id + 2,"method":"tools/call",
             "params":{"name":"search_docs","arguments":args}
         }));
-        assert_eq!(response["result"]["isError"], false, "{response}");
-        let hits = &response["result"]["structuredContent"];
+        let hits = mcp_result::legacy_array(&response);
         assert!(
-            hits.as_array()
-                .expect("hits")
-                .iter()
-                .any(|hit| hit["path"] == "docs/a.md"),
+            hits.iter().any(|hit| hit["path"] == "docs/a.md"),
             "{response}"
         );
         if let Some(expected) = &expected {
-            assert_eq!(hits, expected, "omitted/null/explicit Syntax must agree");
+            assert_eq!(&hits, expected, "omitted/null/explicit Syntax must agree");
         } else {
-            expected = Some(hits.clone());
+            expected = Some(hits);
         }
     }
     for (id, mode) in [
@@ -698,11 +775,8 @@ fn literal_query_reaches_the_real_daemon_through_mcp() {
     let mut mcp = Mcp::start(&env);
     mcp.initialize();
     let response = mcp.request(&json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search_docs","arguments":{"query":"Crohn's disease: alpha (+)","query_mode":"literal"}}}));
-    assert_eq!(response["result"]["isError"], false, "{response}");
     assert!(
-        response["result"]["structuredContent"]
-            .as_array()
-            .expect("hits")
+        mcp_result::legacy_array(&response)
             .iter()
             .any(|hit| hit["path"] == "claim.md"),
         "{response}"

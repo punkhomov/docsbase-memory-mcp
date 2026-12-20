@@ -8,6 +8,18 @@ Git tag `v<version>` must equal `version` in `Cargo.toml` (checked in CI).
 
 ## [Unreleased]
 
+### Changed
+
+- MCP clients using protocol versions before 2026-07-28 receive array
+  results, including search hits, as JSON in `content[0].text` only.
+  Clients that rely on `structuredContent` should follow the
+  [migration guide](docs/MCP.md#reading-tool-results).
+
+### Fixed
+
+- The MCP server now keeps the stdio session open if a client sends a
+  cancellation notification before initialization.
+
 ## [0.1.0-alpha.6] — 2026-12-03
 
 ### Added
