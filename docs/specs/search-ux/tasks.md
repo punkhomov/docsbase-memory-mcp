@@ -301,3 +301,8 @@ checks. R3 отдельно фиксирует fresh whole-branch review и docs
 windows CI на опубликованном точном HEAD, затем явно разрешённый пользователем
 squash merge. Это разделяет локальное доказательство и forge delivery, не
 ослабляет SC-14 и не меняет runtime scope/requirements.
+
+## Delta 2026-12-20 · K1 · #117
+
+- [x] Bound cached exact selection, verify equivalence against a full sort
+  and measure peak and retained allocations (FR-26, SC-15).

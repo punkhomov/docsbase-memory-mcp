@@ -111,6 +111,7 @@ fn ann_key(
 }
 
 /// Returns the best `fetch` candidates by cosine similarity, best first.
+/// Borrows cached vectors and retains at most `min(fetch, rows.len())` scores.
 ///
 /// Ties are broken deterministically: equal scores order by ascending
 /// `chunk_id`. Zero-length or non-finite inputs score `0.0` instead of
@@ -126,28 +127,24 @@ pub fn top_k<V: AsRef<[f32]>>(
     rows: &[(u64, V)],
     fetch: usize,
 ) -> Result<Vec<(u64, f32)>> {
-    if query.is_empty() {
-        return Err(Error::internal("dense query vector is empty"));
-    }
-    if fetch == 0 || rows.is_empty() {
+    let mut top = TopK::new(query, fetch)?;
+    if fetch == 0 {
         return Ok(Vec::new());
     }
-    let query_norm = norm(query);
-    let mut scored: Vec<(u64, f32)> = Vec::with_capacity(rows.len());
-    for (chunk_id, vector) in rows {
-        let vector = vector.as_ref();
-        if vector.len() != query.len() {
-            return Err(Error::internal(format!(
-                "dense candidate vector dim {} does not match query dim {} (chunk {chunk_id})",
-                vector.len(),
-                query.len()
-            )));
+    // If every row fits, heap maintenance cannot evict anything.
+    if rows.len() <= fetch {
+        let mut hits = Vec::with_capacity(rows.len());
+        for (id, vector) in rows {
+            hits.push((*id, top.score(*id, vector.as_ref())?));
         }
-        scored.push((*chunk_id, cosine(query_norm, query, vector)));
+        sort_hits(&mut hits);
+        return Ok(hits);
     }
-    scored.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    scored.truncate(fetch);
-    Ok(scored)
+    top.heap.reserve_exact(fetch);
+    for (chunk_id, vector) in rows {
+        top.push(*chunk_id, vector.as_ref())?;
+    }
+    Ok(top.finish())
 }
 
 /// Cosine similarity; zero-length or non-finite inputs collapse to `0.0`
@@ -192,7 +189,7 @@ where
     Ok(top.finish())
 }
 
-/// Same exact bounded heap for iterator and page-driven dense scans.
+/// Shared bounded heap for cached, iterator and page-driven exact scans.
 pub(crate) struct TopK<'a> {
     query: &'a [f32],
     query_norm: f32,
@@ -213,7 +210,7 @@ impl<'a> TopK<'a> {
         })
     }
 
-    pub(crate) fn push(&mut self, chunk_id: u64, vector: &[f32]) -> Result<()> {
+    fn score(&self, chunk_id: u64, vector: &[f32]) -> Result<f32> {
         if vector.len() != self.query.len() {
             return Err(Error::internal(format!(
                 "dense candidate vector dim {} does not match query dim {} (chunk {chunk_id})",
@@ -221,8 +218,12 @@ impl<'a> TopK<'a> {
                 self.query.len(),
             )));
         }
+        Ok(cosine(self.query_norm, self.query, vector))
+    }
+
+    pub(crate) fn push(&mut self, chunk_id: u64, vector: &[f32]) -> Result<()> {
         let candidate = Worst {
-            score: cosine(self.query_norm, self.query, vector),
+            score: self.score(chunk_id, vector)?,
             chunk_id,
         };
         if self.heap.len() < self.fetch {
@@ -240,9 +241,14 @@ impl<'a> TopK<'a> {
             .into_iter()
             .map(|row| (row.chunk_id, row.score))
             .collect();
-        out.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        sort_hits(&mut out);
         out
     }
+}
+
+fn sort_hits(hits: &mut [(u64, f32)]) {
+    // Equal keys are identical hits. An in-place sort needs no scratch buffer.
+    hits.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 }
 
 /// Heap ordering where `peek()` is the eviction victim: the lowest score,
@@ -3648,6 +3654,64 @@ mod tests {
         approx(hits[0].1, 1.0);
         approx(hits[1].1, 0.0);
         approx(hits[2].1, 0.0);
+    }
+
+    #[test]
+    fn cached_top_k_keeps_a_bounded_result_after_late_ties() {
+        let rows: Vec<_> = (0..20_000_u64).rev().map(|id| (id, [1.0, 0.0])).collect();
+        let hits = top_k(&[1.0, 0.0], &rows, 50).expect("scan");
+        assert!(hits.iter().map(|hit| hit.0).eq(0..50));
+        assert!(
+            hits.capacity() <= 2 * hits.len(),
+            "retained {} slots",
+            hits.capacity()
+        );
+    }
+
+    #[test]
+    fn cached_top_k_matches_full_sort_bit_for_bit() {
+        let vectors = [
+            [1.0, 0.0],
+            [3.0, 4.0],
+            [-3.0, 4.0],
+            [0.0, 0.0],
+            [f32::INFINITY, 0.0],
+            [0.0, f32::NAN],
+            [-1.0, 0.0],
+        ];
+        let rows: Vec<_> = (0..257_u64)
+            .rev()
+            .zip(vectors.iter().cycle())
+            .map(|(id, v)| (id, Arc::<[f32]>::from(v.as_slice())))
+            .collect();
+        for query in [[1.0, 0.0], [0.0, 0.0], [-1.0, 2.0]] {
+            let mut reference: Vec<_> = rows
+                .iter()
+                .map(|(id, v)| (*id, cosine(norm(&query), &query, v)))
+                .collect();
+            reference.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            for fetch in [0, 1, 3, 50, 256, 257, usize::MAX] {
+                let hits = top_k(&query, &rows, fetch).expect("scan");
+                let bits = |&(id, score): &(u64, f32)| (id, score.to_bits());
+                assert!(
+                    hits.iter()
+                        .map(bits)
+                        .eq(reference.iter().take(fetch).map(bits))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn cached_top_k_checks_late_rows_only_when_fetching() {
+        let rows = [(4, vec![1.0, 0.0]), (9, vec![0.0])];
+        assert!(top_k(&[], &rows, 0).is_err());
+        assert_eq!(
+            top_k(&[1.0, 0.0], &rows, 0).expect("skip"),
+            [] as [(u64, f32); 0]
+        );
+        let err = top_k(&[1.0, 0.0], &rows, 1).expect_err("late mismatch");
+        assert!(err.to_string().contains("chunk 9"), "{err}");
     }
 
     #[test]

@@ -343,3 +343,10 @@ Ruling фиксируют принятые решения; minor — что от
   must pass for this exact final head. Final forge outcomes and R3 completion
   are recorded in the PR evidence comment as specified by the plan, avoiding
   repeated CI-only ledger commits. User-authorized squash merge follows checks.
+
+2026-12-20 · Task K1: complete (FR-26, SC-15, partial scope of #117).
+Ruling: the old scan retained 20,000 slots for 50 hits in the regression.
+The bounded heap and direct all-rows branch matched the original ordering
+and score bits. [Paired measurements](reports/exact-top-k-2026-12-20.md)
+cover selection only. The frozen search benchmark, ANN recall and hybrid
+ranking suites passed. No ANN, RRF, planner or baseline changes.
