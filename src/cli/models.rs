@@ -2190,7 +2190,7 @@ mod tests {
 
     #[cfg(feature = "hybrid-remote")]
     #[test]
-    fn openrouter_probe_missing_key_is_admission() {
+    fn openrouter_probe_missing_or_invalid_key_is_admission_before_transport() {
         let fake = ProbeFake {
             embed_status: 200,
             embed_body: embed_ok_body(128),
@@ -2199,15 +2199,18 @@ mod tests {
             fail_transport: false,
             calls: Mutex::new(Vec::new()),
         };
-        // No OPENROUTER_API_KEY present (removed, not emptied).
-        without_env("OPENROUTER_API_KEY", || {
-            let model = "m/e";
-            let dims = Some(128);
-            let window = None;
-            let err =
-                probe_openrouter_singleshot_with(&fake, model, dims, window).expect_err("no key");
-            assert!(err.to_string().contains("OPENROUTER_API_KEY"), "{err}");
-        });
+        let check_probes = || {
+            for (model, dims, window) in [("m/e", Some(128), None), ("m/r", None, Some(50))] {
+                let err = probe_openrouter_singleshot_with(&fake, model, dims, window)
+                    .expect_err("invalid key");
+                assert!(matches!(err, Error::Admission { .. }));
+                assert!(err.to_string().contains("OPENROUTER_API_KEY"));
+                assert!(!err.to_string().contains("invalid-token"));
+            }
+        };
+        without_env("OPENROUTER_API_KEY", check_probes);
+        with_env("OPENROUTER_API_KEY", "invalid-token\n", check_probes);
+        assert!(fake.calls.lock().expect("calls").is_empty());
     }
 
     #[test]

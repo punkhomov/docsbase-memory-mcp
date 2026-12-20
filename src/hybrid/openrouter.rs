@@ -832,9 +832,9 @@ fn probe_key() -> Result<String> {
     let key = std::env::var("OPENROUTER_API_KEY").map_err(|_| Error::Admission {
         message: "OPENROUTER_API_KEY is not set; export it to use OpenRouter".to_owned(),
     })?;
-    if key.trim().is_empty() {
+    if !super::provider::valid_chat_key(&key) {
         return Err(Error::Admission {
-            message: "OPENROUTER_API_KEY is empty".to_owned(),
+            message: "OPENROUTER_API_KEY is empty or invalid".to_owned(),
         });
     }
     Ok(key)

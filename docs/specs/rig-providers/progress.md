@@ -86,3 +86,6 @@ With the sandbox CA trusted in an isolated build it cited `guide.md` lines
 1–3 in two turns and three tool calls. The earlier free OpenRouter chat
 test also passed. Separate retrieval calls returned HTTP 400, so live
 reranking remains unverified for that model. No TLS changes shipped.
+Ruling: review found malformed keys could trigger an internal encoding
+error. A regression reproduced this with a trailing newline. Both model
+probes now reject invalid keys as admission errors before transport.
