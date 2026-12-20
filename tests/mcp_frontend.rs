@@ -377,6 +377,13 @@ fn search_output_matches_the_mcp_version() {
         assert_eq!(explained["result"]["structuredContent"], object);
         assert_eq!(object["hits"][0]["path"], "docs/a.md");
         assert!(object["meta"].is_object());
+
+        // Re-parsing this small score can change its last digit in a lean
+        // build. The response must still contain exactly one JSON text block.
+        let boosted = search(5, json!({"query":"text:widgets^0.0000001"}));
+        let text = mcp_result::success_text(&boosted);
+        let hits: Vec<Value> = serde_json::from_str(text).expect("boosted hits");
+        assert_eq!(hits[0]["path"], "docs/a.md");
     }
 }
 

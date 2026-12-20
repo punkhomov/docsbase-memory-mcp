@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
+    ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig,
 };
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{ErrorData as McpError, ServerHandler};
@@ -491,9 +491,18 @@ impl ServerHandler for Frontend {
             .await
         {
             Ok(value) => {
-                let mut result =
-                    CallToolResult::success(vec![ContentBlock::text(value.to_string())]);
-                result.structured_content = Some(value);
+                // Older peers only accept structured objects. Sending an array
+                // both ways makes RMCP reparse the text to deduplicate it, which
+                // can round a score differently and emit a second text block.
+                let result = if value.is_object()
+                    || context
+                        .protocol_version()
+                        .is_some_and(|version| version >= ProtocolVersion::V_2026_07_28)
+                {
+                    CallToolResult::structured(value)
+                } else {
+                    CallToolResult::success(vec![ContentBlock::text(value.to_string())])
+                };
                 Ok(result.into())
             }
             Err(err) => Ok(tool_error(&err).into()),
