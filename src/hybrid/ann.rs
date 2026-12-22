@@ -577,6 +577,17 @@ mod tests {
     }
 
     #[test]
+    fn tied_upper_layer_distances_do_not_trigger_exact_recovery() {
+        let rows: Vec<_> = (0..64).map(|id| (id, Arc::from([1.0, 0.0]))).collect();
+        let index = AnnIndex::build(&rows, 2).unwrap();
+        // The pinned level sequence promotes six of these identical points.
+        let outcome = index.search_checked(&[1.0, 0.0], 1, None, || {
+            Err(Error::internal("unexpected exact scan on a tie"))
+        });
+        assert!(matches!(outcome, Ok(AnnSearch::Approximate(hits)) if hits.len() == 1));
+    }
+
+    #[test]
     fn mmap_and_heap_load_agree_with_each_other() {
         let rows = random_rows(TEST_COUNT, TEST_DIM);
         let ann = AnnIndex::build(&rows, TEST_DIM).expect("build");
