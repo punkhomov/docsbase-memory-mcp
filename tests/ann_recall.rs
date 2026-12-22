@@ -149,6 +149,98 @@ fn replay_captured_separated_cluster_failure() {
     assert!(after >= 0.99, "replayed recall@10 too low: {after}");
 }
 
+/// Replay two workers taking rows from opposite halves of the original input.
+/// The seed controls only their interleaving, never the vectors or HNSW levels.
+#[test]
+fn separated_clusters_recover_from_a_bad_descent_after_reload() {
+    use docsbase_memory::hybrid::ann_settings::AnnSearchSettings;
+    use hnsw_rs::prelude::{DistCosine, HnswIo};
+
+    let a = cluster_vectors(PER_CLUSTER, DIM, 4.0);
+    let b = cluster_vectors(PER_CLUSTER, DIM, -4.0);
+    let rows = interleaved_rows(&a, &b);
+    let (left, right) = rows.split_at(PER_CLUSTER);
+    let mut workers = [left.iter(), right.iter()];
+    let mut state = 787_358;
+    let scheduled: Vec<_> = (0..rows.len())
+        .map(|_| {
+            let next = usize::from(support::ann::lcg(&mut state) > 0.0);
+            workers[next]
+                .next()
+                .or_else(|| workers[1 - next].next())
+                .unwrap()
+                .clone()
+        })
+        .collect();
+    // Serialize this one schedule. The original parallel quality gate stays live.
+    let built = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap()
+        .install(|| AnnIndex::build(&scheduled, DIM).unwrap());
+    let cache = TempDir::new().unwrap();
+    let store = AnnStore::new(cache.path().to_owned());
+    let slot = built.dump(&store, &key()).unwrap();
+    let loaded = AnnIndex::load(&slot).unwrap();
+    let settings = AnnSearchSettings::new(64, 64, 1).unwrap();
+
+    // Compare against the dependency's unguarded search on this very same graph.
+    let mut io = HnswIo::new(&slot.dir, "index");
+    let raw = io.load_hnsw::<f32, DistCosine>().unwrap();
+    let entry = raw
+        .get_point_indexation()
+        .get_layer_iterator(3)
+        .next()
+        .unwrap();
+    assert_eq!(entry.get_origin_id() % 2, 1);
+    let edges = entry.get_neighborhood_id();
+    assert_eq!(edges[2].len(), 16);
+    assert!(edges[2].iter().all(|n| n.d_id % 2 == 1));
+    let mut raw_hits = 0;
+    let mut recovered = 0;
+    let mut overlap = 0;
+    let mut misses = Vec::new();
+    for (i, query) in a.iter().take(100).enumerate() {
+        let exact = top_k(query, &rows, 10).unwrap();
+        assert!(exact.iter().all(|(id, _)| id % 2 == 0));
+        let original = raw.search(query, 10, 64);
+        assert_eq!(original.len(), 10);
+        let correct = original.iter().filter(|n| n.d_id % 2 == 0).count();
+        raw_hits += correct;
+        let hits = built.search(query, 10).unwrap();
+        assert_eq!(
+            hits,
+            loaded.search_with_settings(query, 10, &settings).unwrap()
+        );
+        assert_eq!(hits.len(), 10);
+        recovered += hits.iter().filter(|(id, _)| id % 2 == 0).count();
+        overlap += hits
+            .iter()
+            .filter(|hit| exact.iter().any(|e| e.0 == hit.0))
+            .count();
+        if correct < 10 {
+            // Same graph, wider diagnostic traversal: the cluster is reachable.
+            let wide = raw.search(query, 10, 512);
+            assert_eq!(wide.len(), 10);
+            assert!(wide.iter().all(|n| n.d_id % 2 == 0));
+            if hits != exact {
+                misses.push(i);
+            }
+        }
+    }
+    eprintln!("cluster hits raw={raw_hits}, guarded={recovered}, exact overlap={overlap}");
+    assert!(
+        raw_hits < 990,
+        "the schedule must exercise the pinned HNSW failure"
+    );
+    assert!(
+        misses.is_empty(),
+        "missed exact recovery for queries {misses:?}"
+    );
+    assert!(recovered >= 990);
+    assert!(overlap >= 950);
+}
+
 #[test]
 fn high_fetch_recall_matches_the_exact_scan() {
     let a = cluster_vectors(PER_CLUSTER, DIM, 4.0);

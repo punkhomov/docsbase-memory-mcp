@@ -11,6 +11,7 @@ use crate::daemon::{lifecycle, registry};
 use crate::error::{Error, Result};
 use crate::hybrid::HybridStages;
 use crate::hybrid::Ranking;
+use crate::hybrid::ann::AnnSearch;
 use crate::hybrid::blocking;
 #[cfg(test)]
 use crate::hybrid::config::DEFAULT_RERANK_WINDOW;
@@ -240,18 +241,24 @@ fn search_graph(
 ) -> Result<Vec<(u64, f32)>> {
     let operation = &context.operation;
     let fetch = query.fetch;
-    let hits = match context.ann_search {
-        Some(settings) => ann.search_with_settings(vector, fetch, &settings),
-        None => ann.search(vector, fetch),
-    };
-    match hits {
-        Ok(hits) if hits.len() >= fetch => {
+    match ann.search_checked(vector, fetch, context.ann_search.as_ref(), || {
+        operation.check()
+    }) {
+        Ok(AnnSearch::Exact(hits)) => {
+            degrade(degraded, Degraded::ExactFallback);
+            record(
+                AnnState::Fallback,
+                Some("upper layers revealed closer candidates"),
+            );
+            Ok(hits)
+        }
+        Ok(AnnSearch::Approximate(hits)) if hits.len() >= fetch => {
             #[cfg(debug_assertions)]
             ANN_SEARCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             record(AnnState::Ready, None);
             Ok(hits)
         }
-        Ok(hits) => {
+        Ok(AnnSearch::Approximate(hits)) => {
             eprintln!(
                 "warning: ann returned {} candidates for fetch {fetch}; falling back to exact",
                 hits.len()
@@ -265,10 +272,10 @@ fn search_graph(
             stream_exact(context, source, query.index, model_id, vector, fetch)
         }
         Err(err) => {
+            operation.check()?;
             eprintln!("warning: ann search failed: {err}; falling back to exact");
             degrade(degraded, Degraded::AnnError);
             record(AnnState::Fallback, Some("ann search failed"));
-            operation.check()?;
             stream_exact(context, source, query.index, model_id, vector, fetch)
         }
     }
@@ -2740,6 +2747,94 @@ mod tests {
         registry::mark_indexed(&db, project.id).expect("persist indexed status");
         project.status = ProjectStatus::Indexed;
         (cache, db, project)
+    }
+
+    #[test]
+    fn ann_recovery_respects_the_beam_and_reports_exact_fallback() {
+        use crate::hybrid::ann::AnnIndex;
+        use crate::hybrid::ann_settings::{AnnBuildSettings, AnnSearchSettings};
+
+        // Fixed multiplicative sequence. With a narrow beam the third
+        // upper-layer point beats HNSW's top hit. The true winner is different.
+        let vector = |i: u32| -> Vec<f32> {
+            (1..=32)
+                .map(|j| {
+                    let bits = ((i + 1) * j).wrapping_mul(2_654_435_769);
+                    f32::from(u16::try_from(bits >> 16).unwrap()) - 32_768.0
+                })
+                .collect()
+        };
+        let rows: Vec<_> = (0..512)
+            .map(|i| (u64::from(i), Arc::from(vector(i))))
+            .collect();
+        let graph = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build()
+            .unwrap()
+            .install(|| {
+                AnnIndex::build_with_settings(&rows, 32, AnnBuildSettings::new(8, 16).unwrap())
+                    .unwrap()
+            });
+        let query = vector(811);
+        let exact = dense::top_k(&query, &rows, 1).unwrap();
+        assert_eq!(exact[0].0, 201);
+        let (cache, db, project) = env();
+        let policy = crate::search::settings::standalone().unwrap();
+        let budget = PayloadBudget::new(policy.settings().clone()).unwrap();
+        let context = SearchContext {
+            stages: &HybridStages::default(),
+            dense: &DenseCache::new(),
+            cache: cache.path(),
+            project: &project,
+            window: 1,
+            ann_search: Some(AnnSearchSettings::new(3, 3, 1).unwrap()),
+            payload_budget: &budget,
+            operation: SearchOperation::new(
+                policy.settings(),
+                std::time::Instant::now(),
+                Cancellation::new(),
+            )
+            .unwrap(),
+        };
+        let request = DenseQuery {
+            text: "test",
+            index: ProjectIndex::legacy(project.id, 1).unwrap(),
+            fetch: 1,
+            vector: Some(&query),
+        };
+        let mut degraded = Vec::new();
+        let state = std::cell::Cell::new(None);
+        let hits = search_graph(
+            &context,
+            MetadataSource::Borrowed(&db),
+            request,
+            ("test/model", &query),
+            &graph,
+            &mut degraded,
+            |s, _| state.set(Some(s)),
+        )
+        .unwrap();
+        assert_eq!(hits, exact);
+        assert_eq!(state.get(), Some(AnnState::Fallback));
+        assert_eq!(degraded, vec![Degraded::ExactFallback]);
+
+        let small = AnnSearchSettings::new(2, 2, 1).unwrap();
+        let interrupted = || Err(Error::internal("cancelled recovery"));
+        assert!(matches!(
+            graph.search_checked(&rows[0].1, 1, None, interrupted),
+            Ok(AnnSearch::Approximate(_))
+        ));
+        assert!(matches!(
+            graph.search_checked(&query, 1, Some(&small), interrupted),
+            Ok(AnnSearch::Approximate(_))
+        ));
+        assert!(
+            graph
+                .search_checked(&query, 1, context.ann_search.as_ref(), interrupted)
+                .unwrap_err()
+                .to_string()
+                .contains("cancelled recovery")
+        );
     }
 
     fn chunk_ids(value: &Value) -> Vec<u64> {

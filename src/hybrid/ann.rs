@@ -62,6 +62,21 @@ enum Kind {
     Loaded(LoadedAnn),
 }
 
+/// Keep an exact recovery visible to request diagnostics.
+#[derive(Debug)]
+pub(crate) enum AnnSearch {
+    Approximate(Vec<(u64, f32)>),
+    Exact(Vec<(u64, f32)>),
+}
+
+impl AnnSearch {
+    fn into_hits(self) -> Vec<(u64, f32)> {
+        match self {
+            Self::Approximate(hits) | Self::Exact(hits) => hits,
+        }
+    }
+}
+
 /// An ANN index over one `(chunk_id, vector)` set: either freshly built in
 /// memory or loaded from a persisted slot. Both variants answer cosine
 /// nearest-neighbour searches.
@@ -200,7 +215,9 @@ impl AnnIndex {
     /// Scores are cosine similarities (`1 - distance`); ties break by
     /// ascending `chunk_id` (FR-1 contract). Panics from the underlying
     /// index surface as `Err` so callers can fall back to exact search
-    /// (FR-5).
+    /// (FR-5). If a bounded sample of upper layers proves the result
+    /// missed better candidates, scan the graph vectors with exact cosine
+    /// and a bounded top-k heap. This can take linear time.
     ///
     /// The historical cap limits the ef argument only: `hnsw_rs` promotes ef
     /// to fetch internally. Use [`Self::search_with_settings`] for explicit
@@ -209,11 +226,13 @@ impl AnnIndex {
     /// # Errors
     /// Empty `query` or a dimension mismatch with the index.
     pub fn search(&self, query: &[f32], fetch: usize) -> Result<Vec<(u64, f32)>> {
-        self.search_inner(query, fetch, ef_for(fetch))
+        self.search_checked(query, fetch, None, || Ok(()))
+            .map(AnnSearch::into_hits)
     }
 
     /// Search using an immutable, checked per-call policy on the same graph.
     /// Search policy does not change graph identities or persisted data.
+    /// The same exact recovery as [`Self::search`] applies after admission.
     ///
     /// # Errors
     /// Fetch exceeds the policy maximum, the query is empty or its dimension
@@ -224,7 +243,22 @@ impl AnnIndex {
         fetch: usize,
         settings: &AnnSearchSettings,
     ) -> Result<Vec<(u64, f32)>> {
-        self.search_inner(query, fetch, settings.beam_for(fetch)?)
+        self.search_checked(query, fetch, Some(settings), || Ok(()))
+            .map(AnnSearch::into_hits)
+    }
+
+    pub(crate) fn search_checked(
+        &self,
+        query: &[f32],
+        fetch: usize,
+        settings: Option<&AnnSearchSettings>,
+        check: impl Fn() -> Result<()>,
+    ) -> Result<AnnSearch> {
+        let ef = match settings {
+            Some(settings) => settings.beam_for(fetch)?,
+            None => ef_for(fetch),
+        };
+        self.search_inner(query, fetch, ef, check)
     }
 
     /// [`Self::search`] with an explicit `ef` beam (recall-vs-ef curve).
@@ -235,10 +269,17 @@ impl AnnIndex {
         fetch: usize,
         ef: usize,
     ) -> Result<Vec<(u64, f32)>> {
-        self.search_inner(query, fetch, ef)
+        self.search_inner(query, fetch, ef, || Ok(()))
+            .map(AnnSearch::into_hits)
     }
 
-    fn search_inner(&self, query: &[f32], fetch: usize, ef: usize) -> Result<Vec<(u64, f32)>> {
+    fn search_inner(
+        &self,
+        query: &[f32],
+        fetch: usize,
+        ef: usize,
+        check: impl Fn() -> Result<()>,
+    ) -> Result<AnnSearch> {
         if query.is_empty() {
             return Err(Error::internal("ann query vector is empty"));
         }
@@ -250,31 +291,19 @@ impl AnnIndex {
             )));
         }
         if fetch == 0 {
-            return Ok(Vec::new());
+            return Ok(AnnSearch::Approximate(Vec::new()));
         }
         let kind = self
             .kind
             .as_ref()
             .ok_or_else(|| Error::internal("ANN graph is absent"))?;
-        let neighbours = match kind {
-            Kind::Built(hnsw) => run_unwind(|| hnsw.search(query, fetch, ef))?,
-            Kind::Loaded(loaded) => {
-                loaded.with_index(|index| run_unwind(|| index.search(query, fetch, ef)))?
-            }
+        let search = |index: &Hnsw<'_, f32, DistCosine>| {
+            run_unwind(|| search_graph(index, query, fetch, ef, &check))?
         };
-        let mut out: Vec<(u64, f32)> = Vec::with_capacity(neighbours.len());
-        for neighbour in neighbours {
-            let Ok(id) = u64::try_from(neighbour.d_id) else {
-                continue;
-            };
-            let score = 1.0 - neighbour.distance;
-            if score.is_finite() {
-                out.push((id, score));
-            }
+        match kind {
+            Kind::Built(index) => search(index),
+            Kind::Loaded(loaded) => loaded.with_index(search),
         }
-        out.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        out.truncate(fetch);
-        Ok(out)
     }
 
     /// Persists this index under `key` via `store` (design §6).
@@ -379,6 +408,74 @@ impl AnnIndex {
     pub fn estimated_bytes(&self) -> usize {
         ann_estimated_bytes(self.count, self.dim)
     }
+}
+
+fn search_graph(
+    index: &Hnsw<'_, f32, DistCosine>,
+    query: &[f32],
+    fetch: usize,
+    ef: usize,
+    check: &impl Fn() -> Result<()>,
+) -> Result<AnnSearch> {
+    let neighbours = index.search(query, fetch, ef);
+    if neighbours.len() == fetch
+        && let Some(last) = neighbours.last()
+        && missed_window(index, query, fetch, ef, last.distance)
+    {
+        let mut top = super::dense::TopK::new(query, fetch)?;
+        let points = index.get_point_indexation();
+        for level in 0..index.get_max_level() {
+            for point in points.get_layer_iterator(level) {
+                check()?;
+                let id = u64::try_from(point.get_origin_id())
+                    .map_err(|_| Error::internal("ANN chunk id does not fit u64"))?;
+                top.push(id, point.get_v())?;
+            }
+        }
+        return Ok(AnnSearch::Exact(top.finish()));
+    }
+    let mut out: Vec<(u64, f32)> = Vec::with_capacity(neighbours.len());
+    for neighbour in neighbours {
+        let Ok(id) = u64::try_from(neighbour.d_id) else {
+            continue;
+        };
+        let score = 1.0 - neighbour.distance;
+        if score.is_finite() {
+            out.push((id, score));
+        }
+    }
+    out.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    out.truncate(fetch);
+    Ok(AnnSearch::Approximate(out))
+}
+
+/// HNSW returns increasing distances. A full window of points strictly
+/// closer than its last hit proves at least one omission, even with overlap.
+/// A negative check gives no guarantee that the answer is exact.
+fn missed_window(
+    index: &Hnsw<'_, f32, DistCosine>,
+    query: &[f32],
+    fetch: usize,
+    ef: usize,
+    last_distance: f32,
+) -> bool {
+    let points = index.get_point_indexation();
+    let upper = index
+        .get_nb_point()
+        .saturating_sub(points.get_layer_nb_point(0));
+    if upper.min(ef) < fetch {
+        return false;
+    }
+    // Each point is stored once at its assigned level. Visit sparse levels
+    // first, independently of the descent from the entry point.
+    (1..=index.get_max_level_observed())
+        .rev()
+        .flat_map(|level| points.get_layer_iterator(usize::from(level)))
+        .take(ef)
+        .filter(|point| DistCosine.eval(query, point.get_v()) < last_distance)
+        .take(fetch)
+        .count()
+        == fetch
 }
 
 /// Estimated resident bytes for `count` vectors of `dim` dimensions (design

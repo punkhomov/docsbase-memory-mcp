@@ -489,3 +489,16 @@
   explicit replay positive1.000 passed and negative0.000 failed as expected.
   Ruling: fresh task review PASS/APPROVED, no findings/deferred minors.
   Required native checks and final review remain PR close-out. #109 is open.
+
+- Task T25: complete (2026-12-22, #109).
+  Ruling: порядок вставки меняет маршрут ограниченного обхода даже при
+  достижимости всех 5000 точек. До исправления 940/1000 попаданий в кластер,
+  927/1000 совпадений с точным top-10. После проверки верхних уровней
+  1000/1000 и 997/1000. Replay сохранённого до исправления графа 0.940 → 1.000.
+  Исторический граф macOS недоступен. Доказательство и границы вывода
+  приведены в [отчёте](reports/recall-recovery-2026-12-22.md).
+  Ruling: согласованы ограниченная проверка и точный проход при доказанном
+  пропуске. Пороги и идентичность графа сохранены. Linux Rust 1.100.0
+  cli-full, 893 теста библиотеки, 38 ANN, отдельный replay, 86 search_bench
+  и 4 search_golden прошли. fmt и clippy all-targets, perf_budget и artifact
+  чистые. Независимые ревью и нативный CI фиксируются в PR.
