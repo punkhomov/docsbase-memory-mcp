@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![MSRV 1.100.0](https://img.shields.io/badge/MSRV-1.100.0-blue.svg)](rust-toolchain.toml)
 
-> **Alpha:** current version [`0.1.0-alpha.6`](CHANGELOG.md). Breaking changes
+> **Alpha:** current version [`0.1.0-alpha.7`](CHANGELOG.md). Breaking changes
 > are expected before `0.1.0`. Git tag `v<version>` always equals
 > `version` in `Cargo.toml`.
 >
@@ -124,7 +124,7 @@ curl -fsSL https://raw.githubusercontent.com/punkhomov/docsbase-memory-mcp/main/
 
 Installs to `~/.local/bin` (override with `DOCSBASE_BIN_DIR`), verifies
 `sha256`, and registers the binary (`docsbase install`). Pin a version with
-`DOCSBASE_VERSION=v0.1.0-alpha.6`.
+`DOCSBASE_VERSION=v0.1.0-alpha.7`.
 
 ### Windows x64 (PowerShell)
 
@@ -175,7 +175,7 @@ provenance with `gh attestation verify`, put the binary on `PATH`, then run
 ### Updates and verification
 
 `docsbase update` checks the latest release, verifies it, and replaces the
-binary (pin with `docsbase update --version v0.1.0-alpha.6`). Every release
+binary (pin with `docsbase update --version v0.1.0-alpha.7`). Every release
 ships `sha256sum` files, an SBOM, and SLSA build provenance (Sigstore).
 
 ## CLI reference (short)

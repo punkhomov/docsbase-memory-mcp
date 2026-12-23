@@ -468,3 +468,14 @@ successful response arrived after its budget, then passed with that result
 rejected and zero probes started at expiry. Final 15-second real soak: all
 three tests passed, with 71, 64 and 65 agent revisions and 43 watcher revisions.
 Focused Clippy, soak-file rustfmt and diff checks passed.
+
+Task REL7: complete (2026-12-23). Подготовлена версия CLI `0.1.0-alpha.7`.
+Локальный CLI подтвердил версию, возможности провайдеров и встроенный Web.
+В сообщениях Node изменились только три вхождения build ID. Прошли обе
+проверки Rust для Node, включая поиск и повторное подключение к демону,
+71 тест клиента, сборки Web, клиента и примера Website, аудит pnpm,
+форматирование, Clippy cli-full для всех целей и проверки документации.
+
+Ruling: релизный PR фиксирует версию и описывает переход MCP. Публикация
+и проверка файлов на GitHub следуют за слиянием. Версии зависимостей,
+npm-пакетов и протокола IPC не меняются в этом PR.

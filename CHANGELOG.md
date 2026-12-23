@@ -8,19 +8,32 @@ Git tag `v<version>` must equal `version` in `Cargo.toml` (checked in CI).
 
 ## [Unreleased]
 
+## [0.1.0-alpha.7] — 2026-12-23
+
+### Added
+
+- `ask_docs` can use Inception or a named Chat Completions endpoint
+  configured in the global `config.toml`. The caller explicitly selects the
+  destination. See [model selection](docs/MCP.md#prepared-answers-with-ask_docs).
+
 ### Changed
 
 - MCP clients using protocol versions before 2026-07-28 receive array
   results, including search hits, as JSON in `content[0].text` only.
   Clients that rely on `structuredContent` should follow the
   [migration guide](docs/MCP.md#reading-tool-results).
+- Exact search over cached vectors keeps only the requested number of
+  candidates in memory during selection, preserving the ranking.
 
 ### Fixed
 
 - Dense search now checks for missed neighbours in the upper layers of
   the ANN index and uses exact search when the check confirms a miss.
   This also works on existing indexes. See [ANN traversal](docs/CONFIG.md#ann-traversal-policy).
-
+- For a single Arabic word ending in ة, lexical search gives more weight to
+  the definite form so that a shared stem is less likely to obscure a match.
+- OpenRouter checks validate reranking scores and identify the failed
+  operation without exposing the provider's response text.
 - The MCP server now keeps the stdio session open if a client sends a
   cancellation notification before initialization.
 
@@ -321,7 +334,8 @@ First public alpha. Expect breaking changes before `0.1.0`.
   `min-publish-age = 14 days`, GitHub Releases with sha256, SBOM
   and SLSA build provenance.
 
-[Unreleased]: https://github.com/punkhomov/docsbase-memory-mcp/compare/v0.1.0-alpha.6...HEAD
+[Unreleased]: https://github.com/punkhomov/docsbase-memory-mcp/compare/v0.1.0-alpha.7...HEAD
+[0.1.0-alpha.7]: https://github.com/punkhomov/docsbase-memory-mcp/releases/tag/v0.1.0-alpha.7
 [0.1.0-alpha.6]: https://github.com/punkhomov/docsbase-memory-mcp/releases/tag/v0.1.0-alpha.6
 [0.1.0-alpha.5]: https://github.com/punkhomov/docsbase-memory-mcp/releases/tag/v0.1.0-alpha.5
 [0.1.0-alpha.4]: https://github.com/punkhomov/docsbase-memory-mcp/releases/tag/v0.1.0-alpha.4

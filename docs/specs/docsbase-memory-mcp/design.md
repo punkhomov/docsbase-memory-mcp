@@ -812,3 +812,10 @@ Canonical identity recorded path сравнивается в test process, бе�
 без worker и проверяет отсутствие pending connection/registry/index. Direct
 control проверяет единственный registered root B и реально indexed B document.
 Без watcher sleeps и без изменения storage/index internals или dependencies.
+
+## Delta 2026-12-23 — REL7
+
+Версию CLI задаёт корневой пакет Cargo. Тест `rust_wire_fixture_matches_node_contract`
+формирует эталон сообщений Node из Rust. Версии протокола и npm-пакета
+остаются прежними. Публикацию запускает аннотированный тег на коммите
+слияния. Используем существующий `.github/workflows/release.yml`.
