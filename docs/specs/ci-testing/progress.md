@@ -363,3 +363,17 @@ Ruling: keep daemon, timeout and retention policies unchanged. Exercise the
 public pagination limit with the full corpus and a bound client.
 Fresh review: share the existing child guard to reap the daemon on assertion
 failure, and require the last page to include an explicit null cursor.
+
+Task C16: complete (2026-12-23). В двух успешных сравнениях на каждой ОС
+разделение сэкономило 10:32 и 12:18 на Windows, 3:12 и 3:46 на Linux
+с учётом очереди. Совпали состав и результаты 1 994 и 2 046 пройденных
+тестов соответственно, по 22 игнорируемых. Проверены браузер, статический
+CLI на Linux и возможности исполняемых файлов. Прошли 20 тестов скриптов CI.
+Подробности и ссылки на сбои — в [отчёте](c16-timings.md).
+
+Ruling: сохраняем неудачные попытки в отчёте. На Linux тест однажды
+не дождался сигнала, затем всё сравнение прошло. На Windows повторный
+запуск nextest снова завершился таймаутом подключения к демону. Внедрение
+разделения и любые изменения обязательных проверок остаются отдельным
+решением. Состав тестов, бюджеты, зависимости и действующие workflows
+не менялись.
