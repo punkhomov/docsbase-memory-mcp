@@ -652,3 +652,16 @@ The local Web specification supersedes the earlier 40 MiB executable ceiling.
 Static linking and artifact routing checks remain; executable, embedded bundle
 and compressed distribution sizes are measured without a replacement ceiling.
 The official `cli-full` profile includes `web`; lean Cargo defaults remain lean.
+
+## Delta 0.7 — 2026-12-22
+
+### T25 — Recover from a missed cluster on a connected graph (#109)
+
+**New crates:** none.
+
+- Воспроизвести провал на исходных 5000 × 64 векторах. Сравнить точный
+  поиск, прямой вызов зависимости и публичный API на одном графе.
+- Проверить ограниченную выборку, точное восстановление, повторную загрузку,
+  явный предел, прерывание и диагностику. Сохранить исходный тест и пороги.
+- Проверить ANN, неизменный поисковый эталон, fmt, clippy и обязательный
+  нативный CI. Провести независимое ревью задачи и ветки.

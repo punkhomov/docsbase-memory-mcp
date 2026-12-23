@@ -1173,7 +1173,14 @@ With an explicit table, the ANN traversal uses the larger of `ef_base` and
 above `ef_max` use exact streaming without loading or building a graph for that request. Changing
 these values keeps the existing graph and vectors. A project without an
 explicit or inherited table resolves to `legacy` and retains the historical
-traversal behavior.
+beam calculation.
+
+In both modes, a full result window is checked against up to `ef` vectors
+from the upper layers of the graph. If a whole window of those vectors is
+strictly closer than the last hit, search scans the graph vectors for the exact
+answer and reports `exact-fallback`. This can take longer on large indexes.
+The sample can miss an error, so ANN results remain approximate. Existing
+indexes benefit immediately without a rebuild.
 
 ### ANN construction
 

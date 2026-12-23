@@ -17,6 +17,10 @@ Git tag `v<version>` must equal `version` in `Cargo.toml` (checked in CI).
 
 ### Fixed
 
+- Dense search now checks for missed neighbours in the upper layers of
+  the ANN index and uses exact search when the check confirms a miss.
+  This also works on existing indexes. See [ANN traversal](docs/CONFIG.md#ann-traversal-policy).
+
 - The MCP server now keeps the stdio session open if a client sends a
   cancellation notification before initialization.
 
