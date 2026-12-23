@@ -363,3 +363,25 @@ Ruling: keep daemon, timeout and retention policies unchanged. Exercise the
 public pagination limit with the full corpus and a bound client.
 Fresh review: share the existing child guard to reap the daemon on assertion
 failure, and require the last page to include an explicit null cursor.
+
+Task C17: complete (2026-12-23, implementation and local checks). Windows uses
+the two Cargo target groups measured in C16. The unsplit control failed the
+selector tests. All 23 Python checks passed with the split. Cargo metadata
+yielded 4 + 92 distinct enabled targets in each phase. A small Rust 1.100.0
+fixture ran eight tests including a doctest. Injected integration and doctest
+failures both propagated exit 101. Actionlint passed. The status check accepted
+success and rejected failure, cancellation, skip and an empty result.
+Ruling: keep Cargo, use line tables for Windows tests only and retain the four
+protected check names. Verify PR diagnostics against the full Windows inventory
+and review both changes and required checks before merge.
+
+Task C17: complete (2026-12-23, Windows scheduling adjustment). In
+[three attempts](https://github.com/punkhomov/docsbase-memory-mcp/actions/runs/51395025850)
+the remaining shard hit IPC timeouts in config_runtime twice and then in
+error_surface. The core shard passed, and the required windows status failed
+as intended. Both inventories together matched all 2,016 reference cases.
+Ruling: limit libtest to two concurrent cases on remaining to reduce possible
+competition between daemons. The cause of the delays is unproven. Preserve
+tests, application defaults and timeouts. Two scheduling assertions failed
+before the adjustment. All 23 Python checks and the Cargo fixture passed
+afterwards. Native verification still applies to the updated commit.
