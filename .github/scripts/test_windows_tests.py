@@ -34,7 +34,8 @@ class WindowsTests(unittest.TestCase):
                                "--test", "install"]
                 self.assertEqual(commands(PACKAGE, "core", phase), [("cli-full", core + flags)])
                 other = TEST + ["--bin", "docsbase", "--test", "future"]
-                expected = [("cli-full", other + flags)]
+                limits = ["--", "--test-threads=2"] if phase == "execute" else flags
+                expected = [("cli-full", other + limits)]
                 if phase != "prepare":
                     expected.append(("doctests", TEST + ["--doc"] + flags))
                 self.assertEqual(commands(PACKAGE, "remaining", phase), expected)
@@ -51,7 +52,9 @@ class WindowsTests(unittest.TestCase):
                           "--profile", "test", "--example", "usage"]),
             ("cli-full", args + ["--no-run", "--timings"]),
         ])
-        self.assertEqual(commands(package, "remaining", "execute"), [("cli-full", args)])
+        self.assertEqual(commands(package, "remaining", "execute"), [
+            ("cli-full", args + ["--", "--test-threads=2"]),
+        ])
 
     def test_empty_or_unknown_selection_cannot_fall_back_to_all_tests(self):
         for shard, targets in [

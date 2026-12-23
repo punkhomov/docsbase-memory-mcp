@@ -43,7 +43,12 @@ def commands(package, shard, phase):
         plan.append(("examples", ["cargo", "build", *COMMON, "--profile", "test", *examples]))
     test = ["cargo", "test", *COMMON]
     flags = PHASE_FLAGS[phase]
-    plan.append(("cli-full", [*test, *selection, *flags]))
+    # This shard runs many independent daemons. Limit competing test cases
+    # on the same VM without changing concurrency inside each test.
+    suite_flags = flags
+    if shard == "remaining" and phase == "execute":
+        suite_flags = ["--", "--test-threads=2"]
+    plan.append(("cli-full", [*test, *selection, *suite_flags]))
     # --doc cannot be combined with target selectors or --no-run.
     if shard == "remaining" and doctests and phase != "prepare":
         plan.append(("doctests", [*test, "--doc", *flags]))

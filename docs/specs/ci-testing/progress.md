@@ -374,3 +374,14 @@ success and rejected failure, cancellation, skip and an empty result.
 Ruling: keep Cargo, use line tables for Windows tests only and retain the four
 protected check names. Verify PR diagnostics against the full Windows inventory
 and review both changes and required checks before merge.
+
+Task C17: complete (2026-12-23, Windows scheduling adjustment). In
+[three attempts](https://github.com/punkhomov/docsbase-memory-mcp/actions/runs/51395025850)
+the remaining shard hit IPC timeouts in config_runtime twice and then in
+error_surface. The core shard passed, and the required windows status failed
+as intended. Both inventories together matched all 2,016 reference cases.
+Ruling: limit libtest to two concurrent cases on remaining to reduce possible
+competition between daemons. The cause of the delays is unproven. Preserve
+tests, application defaults and timeouts. Two scheduling assertions failed
+before the adjustment. All 23 Python checks and the Cargo fixture passed
+afterwards. Native verification still applies to the updated commit.
