@@ -1,7 +1,7 @@
 # CI: профили сборки и проверки
 
-Дата: 2026-11-09. Текущая структура — C11; исторические deltas ниже сохраняют
-контекст предыдущих этапов. Обновлять вместе с workflows и ci-testing specs.
+Обновлено 2026-12-23 (C17). История изменений приведена ниже.
+Обновлять вместе с workflows и ci-testing specs.
 
 ## Поставляемый CLI и расписание
 
@@ -15,7 +15,8 @@ release builds и полные native suites на Linux/macOS/Windows испол
 | `ci / docs` | PR, push main, manual | файлы, installers/version, observer regressions |
 | `ci / linux` | PR, push main, manual | полный cli-full: fmt/Clippy/tests, search-quality gate, lean dependency boundary, static artifact и оба provider smokes |
 | `ci / macos` | PR, push main, manual | полный cli-full и реальные filesystem/process semantics macOS |
-| `ci / windows` | PR, push main, manual | полный cli-full и реальные filesystem/IPC/handle semantics Windows |
+| `ci / windows-tests (core)`, `ci / windows-tests (remaining)` | PR, push main, manual | полный cli-full на двух параллельных машинах Windows |
+| `ci / windows` | после обеих частей Windows | обязательный итоговый статус для защиты main |
 | `feature-compatibility / feature-compatibility` | понедельник 08:17 Europe/Samara (04:17 UTC), manual | remote/local/combined lints, depth2 powerset, feature-off selections, полный lean suite; одна Linux job |
 | `nightly / release-checks` | ежедневно 07:17 Europe/Samara (03:17 UTC), при новых commits; manual всегда | release cli-full, изолированный perf, offline/platform/static gates |
 | `bench-live` | еженедельно и вручную | полный замер с отчётом по умолчанию. Ручной `mode=smoke` проверяет реальные document/query embeddings и rerank на моделях по умолчанию |
@@ -38,7 +39,7 @@ run, без `continue-on-error`. Source configurations сохраняют под
 feature-off регрессия может обнаружиться после merge, вплоть до недели.
 Дешевый dependency-tree gate продолжает защищать lean dependency boundary на PR.
 
-Новая возможность поставляемого CLI включается в bundle; все три native jobs
+Новая возможность поставляемого CLI включается в bundle. Все три платформы
 проверяют ее на соответствующей ОС. При правке cfg/features можно вручную
 проверить secondary source configurations до merge:
 
@@ -49,6 +50,38 @@ gh workflow run feature-compatibility.yml --ref <branch>
 GitHub должен сначала зарегистрировать новый workflow на default branch;
 до первого merge dispatch из ветки может быть недоступен. Команды этого
 первоначального изменения проверяются локально, ограничение фиксируется в PR.
+
+## Две машины Windows (C17)
+
+После `docs` могут одновременно работать четыре машины для нативных проверок.
+На Windows обе части готовят Web и Node, запускают fmt, Clippy и проверяют
+собранный CLI. Тесты Cargo распределяет `.github/scripts/windows_tests.py`
+по данным `cargo metadata` для `--locked --features cli-full`.
+
+- `core` запускает библиотеку и три долгих набора `ann_e2e`, `ann_recall` и `install`.
+- `remaining` запускает тесты бинарника и остальные наборы, включая новые.
+  Для doctests выполняет отдельный `cargo test --doc` при перечислении и запуске.
+  Примеры без тестов собирает при подготовке. Явно отключённые тестовые
+  цели `artifact` и `perf_budget` сохраняют прежнее расписание.
+
+Обе машины используют `CARGO_PROFILE_TEST_DEBUG=line-tables-only`. Это сохраняет
+номера строк в стеке и сокращает объём отладочных данных. В
+[эксперименте C16](https://github.com/punkhomov/docsbase-memory-mcp/blob/58a51954bb2afec154ecd4f9e09401fcf82356d5/docs/specs/ci-testing/c16-timings.md)
+две машины с этим профилем завершили работу за 16:23 и 13:34 с учётом очереди.
+Время зависит от загрузки и кеша. Суммарное время работы машин может вырасти.
+
+При ошибке одной части вторая продолжает работу. Короткая проверка `windows`
+на Ubuntu принимает только успешный результат всей матрицы. Для изменений
+только в документации обе части и итоговая проверка пропускаются по правилу C14.
+Для воспроизведения одной части на Windows после подготовки Web и Node
+выполните в PowerShell (для второй части замените `core` на `remaining`).
+
+```powershell
+$env:CARGO_PROFILE_TEST_DEBUG = 'line-tables-only'
+python .github/scripts/windows_tests.py core prepare
+python .github/scripts/windows_tests.py core inventory
+python .github/scripts/windows_tests.py core execute
+```
 
 ## Проверка фактического бинарника
 
@@ -78,7 +111,8 @@ Live model test остаётся manual/ignored по принятому реше
 
 ## Кеши
 
-Swatinem/rust-cache остаётся отдельным для каждой job/ОС/компилятора. Кеш —
+У двух частей Windows общий ключ Swatinem/rust-cache для зависимостей.
+Новую запись сохраняет только `remaining`. Кеши других ОС остаются раздельными. Кеш —
 ускорение подготовки, а не источник доказательства состава CLI. Разные feature
 configurations имеют разные compiled artifacts. Передача archive test binaries
 между runners требует отдельного измерения и не является частью этого фикса.
@@ -181,7 +215,10 @@ Observer выводит UTF-8 и при перенаправлении stdout н
 
 GitHub job summary показывает время каждой фазы и самые долгие test targets.
 Artifact `test-diagnostics-<job>-<attempt>` содержит logs/JSON и
-`target/cargo-timings`, retention 14 дней. Upload вызывается с `always()`;
+`target/cargo-timings`, retention 14 дней. На Windows скачайте оба архива
+`test-diagnostics-windows-core-<attempt>` и `test-diagnostics-windows-remaining-<attempt>`.
+В каждом есть отчёты `cli-full`, во втором также `doctests`.
+Upload вызывается с `always()`;
 жёсткое завершение runner/job или сбой upload всё равно могут помешать доставке.
 При обычном падении исходный ненулевой exit code остаётся ошибкой CI.
 
