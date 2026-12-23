@@ -1017,3 +1017,10 @@ full functional/native checks and fresh task/final reviews before delivery.
 **Constraint:** scoped plan/test review PASS и controller rebase на latest main
 (сейчас6826) предшествуют Cargo. Production edit только после actual selected-target
 RED. До handoff controller — только plan/test drafts, без Cargo/build.
+
+## Delta 2026-12-23 — REL7
+
+- [x] REL7. Подготовить выпуск CLI `0.1.0-alpha.7`, обновить примеры и
+  CHANGELOG, сверить сообщения Node и версию собранного CLI. Новых crates нет.
+  После слияния проверить тег, опубликованные архивы, SBOM, SHA-256 и
+  подтверждения происхождения по SC-REL7.

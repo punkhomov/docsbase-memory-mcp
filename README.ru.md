@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![MSRV 1.100.0](https://img.shields.io/badge/MSRV-1.100.0-blue.svg)](rust-toolchain.toml)
 
-> **Альфа:** текущая версия [`0.1.0-alpha.6`](CHANGELOG.md). До `0.1.0`
+> **Альфа:** текущая версия [`0.1.0-alpha.7`](CHANGELOG.md). До `0.1.0`
 > возможны ломающие изменения. Git-тег `v<version>` всегда равен
 > `version` в `Cargo.toml`.
 >
@@ -119,7 +119,7 @@ curl -fsSL https://raw.githubusercontent.com/punkhomov/docsbase-memory-mcp/main/
 
 Ставит бинарь в `~/.local/bin` (переопределяется `DOCSBASE_BIN_DIR`),
 проверяет `sha256` и регистрирует бинарь (`docsbase install`). Зафиксировать
-версию: `DOCSBASE_VERSION=v0.1.0-alpha.6`.
+версию: `DOCSBASE_VERSION=v0.1.0-alpha.7`.
 
 ### Windows x64 (PowerShell)
 
@@ -170,7 +170,7 @@ docsbase install   # зарегистрировать бинарь в демон
 ### Обновление и проверка
 
 `docsbase update` проверяет последний релиз, верифицирует и заменяет бинарь
-(зафиксировать версию: `docsbase update --version v0.1.0-alpha.6`). Каждый
+(зафиксировать версию: `docsbase update --version v0.1.0-alpha.7`). Каждый
 релиз содержит файлы `sha256sum`, SBOM и SLSA-provenance сборки (Sigstore).
 
 ## CLI кратко

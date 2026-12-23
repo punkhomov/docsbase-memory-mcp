@@ -450,3 +450,16 @@ the test reports the failure promptly. The hour-long run retains its checks
 for searchable final revisions, document count, watcher-only updates, settled
 file descriptors and threads, admission conflicts, SQLite integrity and reads
 after restart.
+
+## Delta 2026-12-23 — REL7
+
+FR-REL7. Подготовить `0.1.0-alpha.7` для CLI. Согласовать версию Cargo,
+примеров установки и обновления, политики поддержки и идентификатора сборки
+в примере Website и тестовых данных Node. В журнале изменений описать
+новые маршруты `ask_docs`, поиск и чтение массивов старыми MCP-клиентами.
+
+SC-REL7. Бинарный файл сообщает `docsbase 0.1.0-alpha.7`. В контракте Node
+меняется только идентификатор сборки. После ревью, успешных проверок и
+слияния тег `v0.1.0-alpha.7` указывает на проверенную версию в main.
+GitHub публикует предварительный выпуск для Linux x86_64, Windows x86_64
+и macOS arm64 с SBOM, контрольными суммами и подтверждениями происхождения.
