@@ -292,3 +292,11 @@ job weekly/manual; default dependency tree остается required в Linux. �
 изменение cadence, а не отмена lean/local-only/remote-only/combo поддержки:
 feature-off регрессия может быть замечена после merge. T7 required-check ruling
 заменен пользовательским C11 решением; cli-full и live/manual policy прежние.
+
+## Delta 2026-12-31 · Windows runtime archives
+
+DEP9 updates the exact zip pin to 9.9.0 under hybrid-local. Both pinned
+Windows downloads use only Stored and Deflate. Use deflate-flate2 with
+the existing flate2 Rust backend. When refreshing ONNX Runtime, verify
+the compression methods as well as the pinned lengths and hashes.
+[Dependency review](../dependency-refresh/design.md#транзитивные-изменения-dep9).
