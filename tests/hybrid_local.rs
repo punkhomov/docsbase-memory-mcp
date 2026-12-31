@@ -115,3 +115,22 @@ fn canonical_model_id_pins_revision_and_prompt() {
     assert!(id.contains("@r761b726d"), "revision pinned: {id}");
     assert!(id.ends_with("@p1"), "prompt version pinned: {id}");
 }
+
+#[test]
+fn e5_normalizer_collapses_repeated_spaces() {
+    // The pinned E5 tokenizer uses this exact regex in a legacy tokenizer.json.
+    // A build without a regex backend can still load the BGE and Jina models.
+    let tokenizer = tokenizers::from_str(
+        r#"{
+            "version": "1.0",
+            "normalizer": {"type":"Replace","pattern":{"Regex":" {2,}"},"content":" "},
+            "model": {"type":"WordLevel","vocab":{"[UNK]":0,"foo bar":1},"unk_token":"[UNK]"}
+        }"#,
+    )
+    .expect("load E5 Replace normalizer");
+    let encoded = tokenizer
+        .encode("foo   bar", &tokenizers::EncodeOptions::default())
+        .wait()
+        .expect("normalize and encode");
+    assert_eq!(encoded[0].ids(), [1]);
+}

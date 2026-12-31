@@ -507,6 +507,9 @@ docsbase config   # effective values for the current directory (JSON)
   built (`OnnxSource::Memory`, which is what makes load-time sha256
   verification possible), so a 1.1 GiB fp32 reranker such as
   `bge-reranker-base` peaks at roughly twice its file size during load.
+- When embedding the Rust library with `hybrid-local`, let FastEmbed create
+  the shared ONNX Runtime environment. A host that has already built a separate
+  environment with the same `ort` crate cannot start local models in that process.
 
 
 ## Configuration v2
@@ -840,6 +843,10 @@ installation slot derived from the data directory. It is a path selection,
 with no check of what a running daemon loaded. The daemon captures its startup
 policy once, shares a lazy Rayon pool between ANN builds and local inference,
 and requires a restart to load a different ONNX Runtime library.
+FastEmbed's tokenizer can use a separate worker pool for large batches.
+Each encode is capped at the captured Rayon thread count, including the caller.
+Set `TOKENIZERS_PARALLELISM=off` before starting the CLI or daemon to tokenize
+serially. This switch leaves ONNX inference and ANN workers unchanged.
 Bare `docsbase config` keeps its existing JSON format.
 
 `view_version` is `1`. Fields appear in key order; for example:

@@ -102,8 +102,9 @@ Accept snapshots/baseline only as a deliberate, reviewed delta (see below).
 ## Hard rules
 
 - No `unwrap`/`expect`/`panic!` in `src/**` (tests may use them).
-- No new crates without an ADR; the default build stays offline (no network
-  crates).
+- New direct crates require an ADR. List and review new transitive crates
+  together with the lockfile change. Keep network crates out of the offline
+  default build.
 - `main` is protected: changes land via PR only. Required checks: `docs`,
   `linux`, `windows`.
 - Commit messages and PR titles: English prose. Literal examples in other
@@ -129,10 +130,10 @@ Accept snapshots/baseline only as a deliberate, reviewed delta (see below).
   required checks to pass, then squash-merge the PR and continue. A request to work autonomously or to keep going until blocked
   authorizes this flow without a separate merge confirmation.
 - **Ask for human review** when the user requests it, the PR makes an unusual
-  change such as vendoring upstream code or adding a new dependency, or a
+  change such as vendoring upstream code or adding a new direct dependency, or a
   concrete doubt remains about whether the change is worthwhile or correct.
-  Agree on new dependencies before implementation and follow the crate ADR
-  rule above. Explain what needs judgment and wait for human review before
+  Agree on new direct dependencies before implementation and follow the crate
+  ADR rule above. Explain what needs judgment and wait for human review before
   merging. Once approved, the agent can merge after the required checks pass.
 - Exemplar to copy: `docs/specs/search-quality/` (SQ1–SQ18).
 
