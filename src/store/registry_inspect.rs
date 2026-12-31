@@ -521,7 +521,7 @@ fn revision(
 #[allow(clippy::needless_pass_by_value)] // Owned map_err adapter discards raw SQL diagnostics.
 pub(super) fn sqlite_failure(error: rusqlite::Error) -> UnavailableReason {
     if let rusqlite::Error::SqliteFailure(code, _) = error {
-        match code.extended_code & 0xff {
+        match code.extended_code.get() & 0xff {
             rusqlite::ffi::SQLITE_BUSY | rusqlite::ffi::SQLITE_LOCKED => {
                 return UnavailableReason::Busy;
             }

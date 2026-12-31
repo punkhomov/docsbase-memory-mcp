@@ -448,7 +448,7 @@ fn non_busy_journal_failure_is_not_retried_or_rewritten() {
         matches!(&error, Error::Internal { message, .. } if message == "set vector cache journal")
     );
     assert!(
-        matches!(std::error::Error::source(&error).and_then(|source| source.downcast_ref::<rusqlite::Error>()), Some(rusqlite::Error::SqliteFailure(code, _)) if code.code == rusqlite::ErrorCode::NotADatabase && code.extended_code == 26)
+        matches!(std::error::Error::source(&error).and_then(|source| source.downcast_ref::<rusqlite::Error>()), Some(rusqlite::Error::SqliteFailure(code, _)) if code.code == rusqlite::ErrorCode::NotADatabase && code.extended_code.get() == 26)
     );
     assert_eq!(
         Hook::timeouts(),
