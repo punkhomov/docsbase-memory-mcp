@@ -175,3 +175,10 @@ crate or public runtime setting is required.
   regression with target recovery journal. Native Windows verification required.
 - Document pinned native Windows retry exception, never change global AV_RETRY.
 - Canonicalize alternate-VFS test directory on macOS before direct NOFOLLOW open.
+
+## Delta 2026-12-31 · DEP7
+
+Вместо исходного запрета на регистрацию VFS разрешена одна неприоритетная
+регистрация для инспекции на SQLite 3.55.0. Сохраняются один нативный файл,
+штатный учёт блокировок и запрет на изменение настроек остальных подключений.
+[Проверка безопасности](cf4c1-safety.md#dep7).

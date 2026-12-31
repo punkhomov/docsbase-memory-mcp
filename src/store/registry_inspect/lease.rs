@@ -1,8 +1,8 @@
 //! Narrow native `SQLite` lock seam. The immutable pager and native lease share
-//! one connection/file; there is no custom VFS registration or second file open.
+//! one connection and one native file through a private, non-default VFS.
 #![allow(unsafe_code)] // SQLite FILE_POINTER/xLock have no safe rusqlite adapter.
 
-use std::ffi::CStr;
+mod vfs;
 use std::path::Path;
 use std::ptr;
 
@@ -29,13 +29,22 @@ pub(in crate::store) struct LockedConnection {
 impl LockedConnection {
     pub(in crate::store) fn open(path: &Path, before_lock: impl FnOnce()) -> Observed<Self> {
         let uri = immutable_uri(path)?;
-        let connection = Connection::open_with_flags(
+        let registered = vfs::registration()?;
+        // On macOS the native FAT/exFAT inode workaround writes a byte to
+        // empty files during xOpen, before xLock or the read-only pager.
+        // Check the directory entry without opening another DB descriptor.
+        let metadata = std::fs::symlink_metadata(path).map_err(|_| Why::Io)?;
+        if metadata.is_file() && metadata.len() == 0 {
+            return Err(Why::UnsupportedSchema);
+        }
+        let connection = Connection::open_with_flags_and_vfs(
             uri,
             OpenFlags::SQLITE_OPEN_READ_WRITE
                 | OpenFlags::SQLITE_OPEN_URI
                 | OpenFlags::SQLITE_OPEN_NO_MUTEX
                 | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE
                 | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+            vfs::NAME,
         )
         .map_err(sqlite_failure)?;
         // No CREATE: the OS descriptor supports exclusive locks, while immutable
@@ -45,7 +54,8 @@ impl LockedConnection {
             return Err(Why::UnsupportedVfs);
         }
         before_lock();
-        let vfs = native_vfs(&connection)?;
+        check_vfs(&connection, registered.address)?;
+        let vfs = registered.native;
         lock_file(&connection, vfs)?;
         let locked = Self {
             connection,
@@ -217,7 +227,7 @@ fn native_file(connection: &Connection) -> Observed<*mut ffi::sqlite3_file> {
     }
     Ok(file)
 }
-fn native_vfs(connection: &Connection) -> Observed<NativeVfs> {
+fn check_vfs(connection: &Connection, expected: usize) -> Observed<()> {
     let mut vfs: *mut ffi::sqlite3_vfs = ptr::null_mut();
     // SAFETY: VFS_POINTER writes the descriptor used by this live connection.
     status(unsafe {
@@ -228,21 +238,10 @@ fn native_vfs(connection: &Connection) -> Observed<NativeVfs> {
             std::ptr::from_mut(&mut vfs).cast(),
         )
     })?;
-    if vfs.is_null() {
+    if vfs.addr() != expected {
         return Err(Why::UnsupportedVfs);
     }
-    // SAFETY: SQLite VFS descriptors have a live NUL-terminated zName. Null is
-    // checked explicitly; unsupported native/plugin backends are refused.
-    let name = unsafe { (*vfs).zName };
-    if name.is_null() {
-        return Err(Why::UnsupportedVfs);
-    }
-    // SAFETY: the descriptor and its registered name outlive the connection.
-    match unsafe { CStr::from_ptr(name) }.to_bytes() {
-        b"unix" => Ok(NativeVfs::Unix),
-        b"win32" => Ok(NativeVfs::Windows),
-        _ => Err(Why::UnsupportedVfs),
-    }
+    Ok(())
 }
 fn status(code: i32) -> Observed<()> {
     match code & 0xff {
