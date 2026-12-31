@@ -22,7 +22,7 @@
     "tailwindcss": "4.3.5"
   },
   "engines": {
-    "node": "24.22.3"
+    "node": "24.24.0"
   },
   "dependencies": {
     "@lucide/svelte": "1.88.0",

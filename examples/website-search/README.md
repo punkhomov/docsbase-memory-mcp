@@ -1,6 +1,6 @@
 # Website search over native IPC
 
-A runnable Node24.22.3 example using the official read-only SDK and a fixed lexical
+A runnable Node.js 24.24.0 example using the official read-only SDK and a fixed lexical
 Website daemon. The HTTP API is `POST /search` and `GET /ready`. Authentication,
 deployment and mapping Markdown paths to public URLs belong to your website.
 

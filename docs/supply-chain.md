@@ -32,9 +32,11 @@ and `resolver.incompatible-publish-age` (stable since 1.100).
 ## Frontend policy (2026-11-11)
 
 The frontend uses the exact pnpm version and SHA-512 in root `package.json`.
-Node is fixed by `.node-version` and exact engine declarations. Node 24.22.3
-is an explicitly approved security-update exception to the 14-day rule;
-JavaScript packages have no age or trust exceptions.
+The workspace pins [Node.js 24.24.0](https://nodejs.org/en/blog/release/v24.24.0)
+in `.node-version` and the root, Web and example engine declarations. This
+release has passed the 14-day waiting period. The published client still
+supports Node.js 24.22.3 and newer. JavaScript packages have no age or
+trust exceptions.
 
 Root `pnpm-workspace.yaml` enforces a 20,160-minute minimum release age, fails
 on missing publication dates or an unsatisfied age constraint, rechecks frozen
