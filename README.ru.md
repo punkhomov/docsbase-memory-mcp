@@ -76,6 +76,11 @@ $env:DOCSBASE_CHANNEL = "prerelease"; irm https://raw.githubusercontent.com/punk
 
 ### Опционально: локальные эмбеддинги (fastembed, `hybrid-local`)
 
+В **Linux x86_64** статическая сборка alpha.7 может аварийно завершиться
+при загрузке локальных моделей. [Установите CLI через Cargo](docs/INSTALL.md#linux-and-fastembed)
+и проверьте, что команда `docsbase` запускает эту копию. Пропустите команды
+сборки ниже и начните с `docsbase connect fastembed`.
+
 Соберите с feature, установите ONNX Runtime, скачайте закреплённые модели и
 укажите стадии (все шаги provisioning офлайн-безопасны и идемпотентны):
 
