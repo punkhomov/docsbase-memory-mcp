@@ -110,7 +110,8 @@ Accept snapshots/baseline only as a deliberate, reviewed delta (see below).
 - Commit messages and PR titles: English prose. Literal examples in other
   scripts are fine (`ё/Ё→е/Е`, `замена/замены`). Conventional commits.
 - Refactors must not change behavior. If the tokenizer/normalization pipeline
-  changes, bump `TOKENIZER_VERSION` — the index rebuilds from SQLite.
+  changes, bump `TOKENIZER_VERSION` and document the required `docsbase index`
+  for existing projects.
 - The golden baseline is a no-regression gate: improvements are allowed,
   silent regressions are not. Never regenerate it as a side effect.
 

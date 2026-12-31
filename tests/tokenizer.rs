@@ -202,6 +202,14 @@ fn english_forms_share_a_stem_variant() {
 }
 
 #[test]
+fn adding_and_add_share_a_stem() {
+    // The previous English stemmer shortened "adding" to "ad".
+    assert_eq!(tokens("adding"), expected(&["add"]));
+    assert_eq!(tokens("adding"), tokens("add"));
+    assert_ne!(tokens("adding"), tokens("ad"));
+}
+
+#[test]
 fn identifiers_are_not_stemmed() {
     // FR-10: exact identifiers keep their variants, no invented stems.
     assert_eq!(
