@@ -41,6 +41,24 @@ fn assert_busy(error: &rusqlite::Error) {
 }
 
 #[test]
+fn empty_database_is_refused_before_native_inspection() {
+    let cache = tempfile::tempdir().unwrap();
+    std::fs::write(cache.path().join(DB_FILE), []).unwrap();
+    let before = files(cache.path());
+    let report = inspect_with(
+        cache.path(),
+        &settings::standalone().unwrap(),
+        limits(),
+        || panic!("empty database reached native open"),
+        |_| panic!("empty database reached SQL"),
+    )
+    .unwrap();
+    assert!(matches!(report.state, RegistryState::Unavailable(_)));
+    assert_eq!(startup_schema_version(cache.path()), None);
+    assert_eq!(files(cache.path()), before);
+}
+
+#[test]
 fn writer_appearing_after_open_refuses_capture_and_releases_partial_lock() {
     let (cache, _project) = fixture();
     let writer = RefCell::new(None);

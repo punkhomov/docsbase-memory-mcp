@@ -30,6 +30,16 @@ impl LockedConnection {
     pub(in crate::store) fn open(path: &Path, before_lock: impl FnOnce()) -> Observed<Self> {
         let uri = immutable_uri(path)?;
         let registered = vfs::registration()?;
+        // On macOS the native FAT/exFAT inode workaround writes a byte to
+        // empty files during xOpen, before xLock or the read-only pager.
+        // Check the directory entry without opening another DB descriptor.
+        let metadata = std::fs::symlink_metadata(path).map_err(|_| Why::Io)?;
+        if !metadata.is_file() {
+            return Err(Why::Changed);
+        }
+        if metadata.len() == 0 {
+            return Err(Why::UnsupportedSchema);
+        }
         let connection = Connection::open_with_flags_and_vfs(
             uri,
             OpenFlags::SQLITE_OPEN_READ_WRITE
