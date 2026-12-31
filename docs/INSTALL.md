@@ -8,7 +8,7 @@ Alpha version: `0.1.0-alpha.7` (`v0.1.0-alpha.7` tag).
 
 The static Linux x86_64 binary in alpha.7 can crash while loading
 ONNX Runtime for local embedding or reranking.
-Lexical search does not load ONNX Runtime.
+BM25 search with all hybrid stages disabled does not load ONNX Runtime.
 
 For local models, use [Option B](#option-b--cargo) with the default dynamic
 linking on Linux. If you already have a release binary on your `PATH`,
