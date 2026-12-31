@@ -109,6 +109,17 @@ pub struct BootstrapContext {
 }
 
 impl BootstrapContext {
+    // tokenizers 1.x owns a separate pool. Cap each encode at the captured
+    // Rayon limit (including the caller), or force serial execution.
+    #[cfg(feature = "hybrid-local")]
+    pub(crate) fn tokenizer_threads(&self) -> usize {
+        if self.tokenizers_parallelism.value {
+            self.rayon_threads.value.get()
+        } else {
+            1
+        }
+    }
+
     /// Capture the whitelisted inputs at an executable launch boundary.
     /// # Errors
     /// Invalid executor settings or unavailable host parallelism.
@@ -179,12 +190,12 @@ impl BootstrapContext {
     }
 }
 
-pub(crate) fn tokenizer_parallelism(
+fn tokenizer_parallelism(
     mut lookup: impl FnMut(&'static str) -> Option<OsString>,
 ) -> BootstrapValue<bool> {
     match lookup("TOKENIZERS_PARALLELISM") {
         Some(value) => {
-            // tokenizers treats unrecognised spellings as true. Preserve
+            // Legacy tokenizers treated unknown spellings as true. Preserve
             // that policy without retaining or logging the raw value.
             let enabled = value.to_str().is_none_or(|value| {
                 !matches!(
@@ -266,4 +277,19 @@ fn capture_path(
         value: PathBuf::from(value),
         source: SourceId::Environment(key),
     })
+}
+
+#[cfg(all(test, feature = "hybrid-local"))]
+#[test]
+fn tokenizer_threads_respect_the_cpu_limit_and_serial_override() {
+    for (setting, expected) in [(None, 2), (Some("ON"), 2), (Some("off"), 1)] {
+        let bootstrap =
+            BootstrapContext::capture_with(6, EntrypointFacts::standalone(), |key| match key {
+                "RAYON_NUM_THREADS" => Some("2".into()),
+                "TOKENIZERS_PARALLELISM" => setting.map(Into::into),
+                _ => None,
+            })
+            .expect("bootstrap");
+        assert_eq!(bootstrap.tokenizer_threads(), expected);
+    }
 }

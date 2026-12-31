@@ -1313,3 +1313,12 @@ recipe changes or the old seal cannot prove equality. An index-only reviewed
 replacement fails safely on a cache miss, without invoking inference.
 Generation preparation, source checks, old reader leases and CAS keep their
 existing publication boundary.
+
+## Delta 2026-12-31 — I64. Потоки локального токенизатора
+
+С [DEP6](../dependency-refresh/design.md) FastEmbed продолжает выполнять
+вывод в пуле приложения. Внутри вызова tokenizers 1.0 может распределять
+кодирование по собственным потокам. В CLI и демоне его предел на вызов
+равен `bootstrap.rayon_threads` при включённом параллелизме и 1 при
+выключенном. Пул общий для процесса. Настройка на старте не меняет
+переменные среды, параметры сессий ONNX или число потоков ANN.

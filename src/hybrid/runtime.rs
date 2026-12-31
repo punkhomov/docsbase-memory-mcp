@@ -871,7 +871,9 @@ pub fn resolve(cfg: &ProvidersCfg) -> Result<PathBuf> {
 pub fn init(path: &Path) -> Result<()> {
     static INITIALIZED: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
     init_once(&INITIALIZED, path, |path| {
-        let environment = ort::init_from(path).map_err(|error| Error::Admission {
+        // init_from loads the library. FastEmbed builds and retains the one
+        // process-wide environment for both embedding and reranking sessions.
+        let _builder = ort::init_from(path).map_err(|error| Error::Admission {
             message: format!(
                 "failed to load the ONNX Runtime from {}: {error}",
                 path.display()
@@ -879,7 +881,7 @@ pub fn init(path: &Path) -> Result<()> {
         })?;
         // init_from may reuse a host-loaded library. Its builder says
         // nothing about that library; inspect the location of the actual API
-        // table before committing or recording the path.
+        // table before recording the path.
         let api = std::panic::catch_unwind(ort::api)
             .map_err(|_| Error::internal("ONNX Runtime did not expose its API table"))?;
         let loaded = crate::platform::loaded_module::path_of(api).map_err(|error| {
@@ -888,8 +890,6 @@ pub fn init(path: &Path) -> Result<()> {
         if !crate::platform::loaded_module::matches_path(&loaded, path) {
             return Err(runtime_path_changed(&loaded, path));
         }
-        // A host may already own the environment for this very library.
-        let _ = environment.commit();
         Ok(())
     })
 }

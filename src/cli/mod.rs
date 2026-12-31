@@ -226,8 +226,12 @@ pub fn run() -> anyhow::Result<()> {
     let cli = Cli::parse();
     #[cfg(feature = "hybrid-local")]
     if !matches!(&cli.command, Command::Serve { .. }) {
-        let parallelism = crate::config::bootstrap::tokenizer_parallelism(std::env::var_os);
-        tokenizers::utils::parallelism::set_parallelism(parallelism.value);
+        use crate::config::bootstrap::{BootstrapContext, Entrypoint, EntrypointFacts};
+        let bootstrap = BootstrapContext::capture_current_thread(EntrypointFacts {
+            mode: Entrypoint::Cli,
+            is_tty: false,
+        })?;
+        tokenizers::parallelism::set_max_threads(bootstrap.tokenizer_threads());
     }
     let db_settings = crate::store::settings::standalone()?;
     match cli.command {
@@ -369,7 +373,7 @@ fn serve(
     };
     let bootstrap = capture_bootstrap(detached)?;
     #[cfg(feature = "hybrid-local")]
-    tokenizers::utils::parallelism::set_parallelism(bootstrap.tokenizers_parallelism.value);
+    tokenizers::parallelism::set_max_threads(bootstrap.tokenizer_threads());
     let cache = paths::cache_dir_from(&bootstrap)?.value;
     let mut launch = crate::daemon::launch::LaunchSnapshot::capture_with_bootstrap(&bootstrap)
         .legacy(crate::daemon::settings::DaemonPatch {
