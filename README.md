@@ -81,6 +81,11 @@ and inspect `docsbase status --project ABS`. The SDK uses read-only native IPC.
 
 ### Optional: local embeddings (fastembed, `hybrid-local`)
 
+**On Linux x86_64**, the static alpha.7 binary can crash when loading local
+models. Use the [Cargo installation](docs/INSTALL.md#linux-and-fastembed).
+Once `docsbase` resolves to that copy, skip the build commands below and
+start with `docsbase connect fastembed`.
+
 Build with the feature, install the ONNX Runtime, fetch the pinned models,
 then point the stages at them (all provisioning commands are offline-safe and
 idempotent):

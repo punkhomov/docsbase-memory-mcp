@@ -4,6 +4,19 @@ Supported: **Linux x86_64**, **Windows x64** and **macOS 12+ (Apple
 Silicon)**. Intel Macs and universal binaries are out of scope for v1.
 Alpha version: `0.1.0-alpha.7` (`v0.1.0-alpha.7` tag).
 
+## Linux and FastEmbed
+
+The static Linux x86_64 binary in alpha.7 can crash while loading
+ONNX Runtime for local embedding or reranking.
+BM25 search with all hybrid stages disabled does not load ONNX Runtime.
+
+For local models, use [Option B](#option-b--cargo) with the default dynamic
+linking on Linux. If you already have a release binary on your `PATH`,
+run `command -v docsbase` before `docsbase install`. Make sure it points
+to Cargo's copy (usually `~/.cargo/bin/docsbase`) so the CLI registers
+the same build for the daemon. Use that copy for subsequent commands too.
+Installing a release with `docsbase update` can restore the static binary.
+
 ## Option A — script (recommended)
 
 Linux:
@@ -168,8 +181,9 @@ are ever deleted. Config files are kept.
 Official release builds use `cli-full`, which includes `hybrid-local` and
 `hybrid-remote`. Models and ONNX Runtime remain separate explicit provisioning.
 For a full source build use `cargo build --release --locked --features cli-full`
-(or `cargo release-static --locked` on Linux). A plain Cargo build retains
-the lean dependency set.
+after building the Web assets. The Linux packaging command
+`cargo release-static --locked` has the [FastEmbed limitation](#linux-and-fastembed).
+A plain Cargo build retains the lean dependency set.
 
 Upgrade alpha.5 to use the bundled providers and Web panel.
 
