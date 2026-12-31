@@ -570,8 +570,22 @@ impl ReadIndex {
         let directory = index.directory();
         // Segment metadata identifies active files even if a damaged managed
         // inventory omits one of them.
-        for segment in index.searchable_segment_metas().map_err(tantivy_error)? {
-            for &component in SegmentComponent::iterator() {
+        let metas = index.load_metas().map_err(tantivy_error)?;
+        if !metas.persisted_custom_extensions.is_empty() {
+            return Err(Error::internal("unexpected Tantivy segment plugins"));
+        }
+        for segment in metas.segments {
+            // Tantivy 0.27 lists candidate paths including temporary stores
+            // and absent delete bitsets. Require every live built-in file.
+            for component in [
+                SegmentComponent::Postings,
+                SegmentComponent::Positions,
+                SegmentComponent::FastFields,
+                SegmentComponent::FieldNorms,
+                SegmentComponent::Terms,
+                SegmentComponent::Store,
+                SegmentComponent::Delete,
+            ] {
                 if component == SegmentComponent::Delete && !segment.has_deletes() {
                     continue;
                 }
@@ -1279,6 +1293,30 @@ mod tests {
         assert_eq!(script.calls.get(), 1);
     }
 }
+
+#[test]
+fn segment_checksums_reject_unknown_plugins() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut index = IndexHandle::open_or_create(dir.path()).unwrap();
+    index.mark_rebuilt().unwrap();
+    drop(index);
+    let verify = || ReadIndex::verify_segment_checksums(dir.path(), || Ok(()));
+    verify().unwrap();
+
+    let path = dir.path().join("meta.json");
+    let mut meta: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    meta["persisted_custom_extensions"] = serde_json::json!(["extra"]);
+    std::fs::write(path, serde_json::to_vec(&meta).unwrap()).unwrap();
+    let error = verify().unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("unexpected Tantivy segment plugins"),
+        "{error}"
+    );
+}
+
 #[test]
 fn chunk_id_verification_checks_live_postings_across_segments() {
     let dir = tempfile::tempdir().unwrap();

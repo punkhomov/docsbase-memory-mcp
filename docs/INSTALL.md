@@ -152,6 +152,17 @@ Environment:
 
 - `DOCSBASE_REPO=owner/name` — use a fork's releases.
 
+## Upgrading the index
+
+Builds with Tantivy 0.27 use tokenizer version 8. Some English word stems
+changed. For example, `adding` now matches `add`. Search refuses an index
+built by version 7, including indexes created by alpha.7.
+
+After installing the new CLI and daemon, run `docsbase index /path/to/project`
+once per project. Keep your existing cache. This applies to both legacy
+registries and v2 catalogs. For a Website deployment, stop the service,
+index the project, then restart `docsbase serve --project /path/to/project`.
+
 ## Uninstall
 
 ```sh

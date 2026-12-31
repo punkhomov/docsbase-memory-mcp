@@ -73828,7 +73828,7 @@
     "semantic_disagreements": 10,
     "rerank_disagreements": 6,
     "semantic_max_lexical_jaccard": 0.45454545454545453,
-    "lexical_tokenizer_version": 7
+    "lexical_tokenizer_version": 8
   },
   "outcome_matrix": {
     "by_slice": {

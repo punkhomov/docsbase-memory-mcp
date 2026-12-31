@@ -8,6 +8,12 @@ Git tag `v<version>` must equal `version` in `Cargo.toml` (checked in CI).
 
 ## [Unreleased]
 
+### Changed
+
+- Tantivy 0.27 updates word stemming. After upgrading, run
+  `docsbase index /path/to/project` for each existing project before searching.
+  See [upgrading the index](docs/INSTALL.md#upgrading-the-index).
+
 ## [0.1.0-alpha.7] — 2026-12-23
 
 ### Added

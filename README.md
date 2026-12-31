@@ -240,9 +240,9 @@ More: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Multilingual search
 
-Search is offline and dictionary-free: no extra crates, no network. The
-tokenizer is script-aware and versioned — changing the pipeline bumps
-`TOKENIZER_VERSION` and the index rebuilds from SQLite automatically.
+Lexical search works offline. The tokenizer adapts to each script. When
+`TOKENIZER_VERSION` changes, run `docsbase index /path/to/project` for
+each project before searching. See [upgrading the index](docs/INSTALL.md#upgrading-the-index).
 
 | Script | Normalization | Analyzer | Example |
 |---|---|---|---|

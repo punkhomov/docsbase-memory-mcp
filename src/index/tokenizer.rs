@@ -30,8 +30,8 @@ pub const MAX_TOKEN_CHARS: usize = 40;
 /// version file are considered stale); 2 = first versioned pipeline;
 /// 3 = one position per segment + token length limit; 4 = ru/en stemming;
 /// 5 = `ё`/width/Turkish-`İ` folding; 6 = Arabic folding + stemming;
-/// 7 = CJK bigrams.
-pub const TOKENIZER_VERSION: u32 = 7;
+/// 7 = CJK bigrams. 8 = Tantivy 0.27 Snowball stems via `frostem`.
+pub const TOKENIZER_VERSION: u32 = 8;
 
 /// Tokenizer producing identifier sub-tokens and prose stems.
 #[derive(Clone)]
@@ -42,7 +42,7 @@ pub struct IdentifierTokenizer {
 }
 
 /// Manual on purpose: `TextAnalyzer::default()` is an `EmptyTokenizer`
-/// (tantivy 0.26), so `#[derive(Default)]` would compile and silently disable
+/// so `#[derive(Default)]` would compile and silently disable
 /// stemming.
 impl Default for IdentifierTokenizer {
     fn default() -> Self {
