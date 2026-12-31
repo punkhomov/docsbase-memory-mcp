@@ -34,10 +34,7 @@ impl LockedConnection {
         // empty files during xOpen, before xLock or the read-only pager.
         // Check the directory entry without opening another DB descriptor.
         let metadata = std::fs::symlink_metadata(path).map_err(|_| Why::Io)?;
-        if !metadata.is_file() {
-            return Err(Why::Changed);
-        }
-        if metadata.len() == 0 {
+        if metadata.is_file() && metadata.len() == 0 {
             return Err(Why::UnsupportedSchema);
         }
         let connection = Connection::open_with_flags_and_vfs(

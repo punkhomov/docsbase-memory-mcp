@@ -383,16 +383,18 @@ mod windows_namespace {
         std::os::windows::fs::symlink_file(target.path().join(DB_FILE), cache.path().join(DB_FILE))
             .unwrap();
         let bytes = validate(cache.path(), limits()).unwrap();
+        let opened = std::cell::Cell::new(false);
         assert_eq!(
             capture(
                 cache.path(),
                 limits(),
                 bytes,
-                || {},
+                || opened.set(true),
                 |_| panic!("wrong native file must never reach SQL")
             ),
             Err(UnavailableReason::Changed)
         );
+        assert!(opened.get(), "must exercise the native handle check");
         assert_eq!(files(target.path()), target_before);
         assert!(
             std::fs::symlink_metadata(cache.path().join(DB_FILE))
