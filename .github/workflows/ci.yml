@@ -265,7 +265,7 @@ jobs:
 
   macos:
     needs: docs
-    if: ${{ !cancelled() && needs.docs.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
     # Native shipped CLI profile (macOS aarch64).
     runs-on: macos-latest
     timeout-minutes: 60

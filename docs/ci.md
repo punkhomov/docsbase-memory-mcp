@@ -1,6 +1,6 @@
 # CI: профили сборки и проверки
 
-Обновлено 2026-12-23 (C17). История изменений приведена ниже.
+Обновлено 2026-12-31 (C18). История изменений приведена ниже.
 Обновлять вместе с workflows и ci-testing specs.
 
 ## Поставляемый CLI и расписание
@@ -14,7 +14,7 @@ release builds и полные native suites на Linux/macOS/Windows испол
 |---|---|---|
 | `ci / docs` | PR, push main, manual | файлы, installers/version, observer regressions |
 | `ci / linux` | PR, push main, manual | полный cli-full: fmt/Clippy/tests, search-quality gate, lean dependency boundary, static artifact и оба provider smokes |
-| `ci / macos` | PR, push main, manual | полный cli-full и реальные filesystem/process semantics macOS |
+| `ci / macos` | только вручную | полный cli-full на macOS ARM64, включая проверки файловой системы и процессов |
 | `ci / windows-tests (core)`, `ci / windows-tests (remaining)` | PR, push main, manual | полный cli-full на двух параллельных машинах Windows |
 | `ci / windows` | после обеих частей Windows | обязательный итоговый статус для защиты main |
 | `feature-compatibility / feature-compatibility` | понедельник 08:17 Europe/Samara (04:17 UTC), manual | remote/local/combined lints, depth2 powerset, feature-off selections, полный lean suite; одна Linux job |
@@ -22,18 +22,18 @@ release builds и полные native suites на Linux/macOS/Windows испол
 | `bench-live` | еженедельно и вручную | полный замер с отчётом по умолчанию. Ручной `mode=smoke` проверяет реальные document/query embeddings и rerank на моделях по умолчанию |
 | `release` | version tag или manual | сборка/упаковка CLI; публикация только для tag |
 
-На PR и push в `main` job `docs` проверяет весь diff. Нативные jobs
+На PR и push в `main` job `docs` проверяет весь diff. Проверки Linux и Windows
 пропускаются, если изменения затрагивают только `AGENTS.md`, `README.md`,
 `README.ru.md`, `CHANGELOG.md`, `SECURITY.md` в корне, Markdown-файлы
 непосредственно в `docs/` или Markdown под `docs/specs/`. Markdown в
 `tests/fixtures/` и SQL в спеках запускают полный CI. При переименовании
 учитываются оба пути. Если базы события нет в shallow checkout (например,
-после push нескольких коммитов), запускаются все проверки. Чтобы явно
+после push нескольких коммитов), запускаются Linux и Windows. Чтобы явно
 проверить все платформы на выбранной ветке, используйте
 `gh workflow run ci.yml --ref <branch>`.
 
-Required checks — ровно `docs`, `linux`, `macos`, `windows`; их имена и настройки
-защиты main сохраняются. Source compatibility workflow не запускается на PR или
+Для слияния в `main` обязательны `docs`, `linux` и `windows`.
+Source compatibility workflow не запускается на PR или
 push main и не блокирует merge. Его ошибки остаются видимыми как обычный красный
 run, без `continue-on-error`. Source configurations сохраняют поддержку, но
 feature-off регрессия может обнаружиться после merge, вплоть до недели.
@@ -51,9 +51,23 @@ GitHub должен сначала зарегистрировать новый w
 до первого merge dispatch из ветки может быть недоступен. Команды этого
 первоначального изменения проверяются локально, ограничение фиксируется в PR.
 
+## Ручная проверка macOS (C18)
+
+GitHub [сообщил о нехватке машин macOS ARM64](https://github.com/orgs/community/discussions/211885#discussioncomment-20363545).
+В [запуске 31 декабря](https://github.com/punkhomov/docsbase-memory-mcp/actions/runs/52949732055/job/163936293135)
+задание отменилось после 15 минут в очереди до первого шага.
+На PR и push в `main` задание `macos` теперь получает статус `skipped`.
+Из-за этого ошибка на Mac может остаться незамеченной до ручной проверки.
+
+Для проверки всех платформ на `main` выполните `gh workflow run ci.yml --ref main`.
+В интерфейсе GitHub выберите **Actions → ci → Run workflow** и нужную ветку.
+Ошибки macOS видны в результате ручного запуска. В `release.yml` публикация
+по-прежнему требует успешной сборки и проверки подписи для macOS ARM64.
+
 ## Две машины Windows (C17)
 
-После `docs` могут одновременно работать четыре машины для нативных проверок.
+После `docs` могут одновременно работать три машины на PR и push в `main`,
+четыре при ручном запуске.
 На Windows обе части готовят Web и Node, запускают fmt, Clippy и проверяют
 собранный CLI. Тесты Cargo распределяет `.github/scripts/windows_tests.py`
 по данным `cargo metadata` для `--locked --features cli-full`.
@@ -148,7 +162,7 @@ Unix), бюджет ожидания ANN в `tests/ann_e2e.rs` (300 s на Windo
 
 ## Изменения проверок
 
-Сохранять required checks docs/linux/macos/windows и обязательность search gate.
+Сохранять обязательные проверки `docs`, `linux`, `windows` и проверку качества поиска.
 Новая возможность поставляемого CLI добавляется в cli-full; smoke/behavior tests
 должны защищать фактические handlers. При изменении jobs обновлять эту таблицу.
 Baseline и timing policy не регенерировать как побочный эффект изменений CI.

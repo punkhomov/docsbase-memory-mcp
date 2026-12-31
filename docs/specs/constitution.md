@@ -196,3 +196,10 @@ to that provider for this bounded request. The implementation stays optional und
 hybrid-remote, reuses provider/execution ownership and introduces no default network
 traffic. Search/index operation and their model configuration remain independent.
 Contract and owner ceilings: docs/specs/ask-docs/ (ADR-ASK1).
+
+## Delta 2026-12-31 — C18. Ручная проверка macOS
+
+По решению владельца проекта обязательные проверки для слияния в `main` —
+`docs`, `linux` и `windows`. Это заменяет требование C11 об обязательной
+проверке macOS. Полный набор `cli-full` на macOS ARM64 запускается вручную
+через `ci.yml`. Публикация релиза по-прежнему зависит от сборки macOS.
