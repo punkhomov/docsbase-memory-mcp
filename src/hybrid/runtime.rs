@@ -502,7 +502,9 @@ fn extract_zip_library(archive: &[u8], want: &str, read_limit: u64) -> Result<Ve
         let file = zip.by_index(index).map_err(|err| Error::Admission {
             message: format!("corrupt runtime archive entry: {err}"),
         })?;
-        let name = file.name().to_owned();
+        let name = file.name().map_err(|err| Error::Admission {
+            message: format!("invalid runtime archive entry name: {err}"),
+        })?;
         if name
             .to_ascii_lowercase()
             .ends_with(&want.to_ascii_lowercase())
@@ -1411,11 +1413,10 @@ mod tests {
     }
 
     /// Builds a `.zip` archive with the library at `library_path`.
-    fn fake_zip(library_path: &str, content: &[u8]) -> Vec<u8> {
+    fn fake_zip(library_path: &str, content: &[u8], method: zip::CompressionMethod) -> Vec<u8> {
         let cursor = std::io::Cursor::new(Vec::new());
         let mut writer = zip::ZipWriter::new(cursor);
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Stored);
+        let options = zip::write::SimpleFileOptions::default().compression_method(method);
         writer
             .start_file(library_path, options)
             .expect("start file");
@@ -1427,7 +1428,7 @@ mod tests {
     fn fake_zip_target() -> Target {
         let library_path = "onnxruntime-win-x64-1.24.4/lib/onnxruntime.dll";
         let content = vec![0xCD; 777];
-        let archive = fake_zip(library_path, &content);
+        let archive = fake_zip(library_path, &content, zip::CompressionMethod::Stored);
         Target {
             triple: "x86_64-pc-windows-msvc",
             archive_url: "https://example.invalid/fake.zip",
@@ -1445,7 +1446,11 @@ mod tests {
 
     impl RuntimeSource for FakeZipSource {
         fn download(&self, _url: &str) -> Result<Vec<u8>> {
-            let archive = fake_zip(self.target.library_path, &vec![0xCD; 777]);
+            let archive = fake_zip(
+                self.target.library_path,
+                &vec![0xCD; 777],
+                zip::CompressionMethod::Stored,
+            );
             Ok(archive)
         }
     }
@@ -1553,6 +1558,21 @@ mod tests {
             // the osx-arm64 row.
             assert!(TARGETS.iter().any(|t| t.triple.contains("apple-darwin")));
         }
+    }
+
+    #[test]
+    fn deflated_zip_library_honors_the_read_limit() {
+        // Both pinned Windows DLLs use Deflate.
+        let path = "onnxruntime-win-arm64-1.24.4/lib/onnxruntime.dll";
+        let content = b"MZ test runtime";
+        let archive = fake_zip(path, content, zip::CompressionMethod::Deflated);
+        let limit = content.len() as u64 + 1;
+        assert_eq!(extract_zip_library(&archive, path, limit).unwrap(), content);
+        assert_eq!(extract_zip_library(&archive, path, 2).unwrap(), b"MZ");
+        assert!(matches!(
+            extract_zip_library(&archive, "missing.dll", limit),
+            Err(Error::Admission { .. })
+        ));
     }
 
     #[test]
