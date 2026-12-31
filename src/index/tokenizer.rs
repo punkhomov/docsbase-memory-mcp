@@ -26,7 +26,7 @@ pub const MAX_TOKEN_CHARS: usize = 40;
 
 /// Version of the tokenizer pipeline (FR-8). Bump on any change of
 /// normalization, emitted variants or stemming: indexes record this value and
-/// are rebuilt from `SQLite` when it differs. 1 = legacy (indexes without a
+/// require reindexing project files when it differs. 1 = legacy (indexes without a
 /// version file are considered stale); 2 = first versioned pipeline;
 /// 3 = one position per segment + token length limit; 4 = ru/en stemming;
 /// 5 = `ё`/width/Turkish-`İ` folding; 6 = Arabic folding + stemming;
@@ -41,7 +41,7 @@ pub struct IdentifierTokenizer {
     ar: TextAnalyzer,
 }
 
-/// Manual on purpose: `TextAnalyzer::default()` is an `EmptyTokenizer`
+/// Manual on purpose: `TextAnalyzer::default()` is an `EmptyTokenizer`,
 /// so `#[derive(Default)]` would compile and silently disable
 /// stemming.
 impl Default for IdentifierTokenizer {
