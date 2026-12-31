@@ -68,7 +68,9 @@ factor to 3, locally it is 1.0) with the absolute 500 ms ceiling unscaled —
 see `docs/specs/search-benchmark/requirements.md` FR-22, Delta 2026-10-29.
 
 CI ownership, cache and timing decisions are documented in `docs/ci.md`.
-Required PR/push checks are docs/linux/macos/windows. Native jobs use
+Required PR/push checks are docs/linux/windows. Run all platforms including
+macOS manually with `gh workflow run ci.yml --ref <branch>`. Release publication
+still requires the macOS build. Native jobs use
 cli-full; secondary source configurations run weekly/manual in one
 feature-compatibility job. The
 cheap lean dependency boundary stays required in Linux.
@@ -103,7 +105,7 @@ Accept snapshots/baseline only as a deliberate, reviewed delta (see below).
 - No new crates without an ADR; the default build stays offline (no network
   crates).
 - `main` is protected: changes land via PR only. Required checks: `docs`,
-  `linux`, `macos`, `windows`.
+  `linux`, `windows`.
 - Commit messages and PR titles: English prose. Literal examples in other
   scripts are fine (`ё/Ё→е/Е`, `замена/замены`). Conventional commits.
 - Refactors must not change behavior. If the tokenizer/normalization pipeline

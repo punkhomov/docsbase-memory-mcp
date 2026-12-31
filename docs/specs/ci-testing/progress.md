@@ -385,3 +385,11 @@ competition between daemons. The cause of the delays is unproven. Preserve
 tests, application defaults and timeouts. Two scheduling assertions failed
 before the adjustment. All 23 Python checks and the Cargo fixture passed
 afterwards. Native verification still applies to the updated commit.
+
+Task C18: complete (2026-12-31, локальная проверка). В [контрольном запуске](https://github.com/punkhomov/docsbase-memory-mcp/actions/runs/52949732055/job/163936293135)
+GitHub отменил задание macOS после 15 минут без исполнителя. Остальные
+проверки прошли. До правки условие запускало macOS на PR и push с изменениями
+кода. После правки локальная проверка семи сценариев прошла. Остальные
+условия и содержимое `release.yml` сохранились.
+Ruling: владелец одобрил ручной запуск macOS и снятие требования `macos`
+для слияния. При доставке сверить статусы PR и защиту `main` через API.
