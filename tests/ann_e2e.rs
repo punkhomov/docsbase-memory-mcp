@@ -4,6 +4,9 @@
 
 #![allow(clippy::cast_precision_loss)]
 
+#[path = "support/wait.rs"]
+mod wait;
+
 use std::fs;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -89,6 +92,7 @@ fn wait_for_ann(
     model: &str,
     timeout: Duration,
 ) -> Arc<AnnIndex> {
+    let timeout = wait::watchdog(timeout);
     let deadline = Instant::now() + timeout;
     loop {
         match dense.get(db, project_id, model).expect("get") {

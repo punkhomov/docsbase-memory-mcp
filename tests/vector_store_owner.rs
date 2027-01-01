@@ -1,4 +1,7 @@
 //! Real store policy, lifetime exclusion and transactional eviction contracts.
+#[path = "support/wait.rs"]
+mod wait;
+
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -360,7 +363,7 @@ fn child_probe(root: &Path, mode: &str) {
         .args(["--exact", "mode_exclusion_child", "--nocapture"])
         .env("DOCSBASE_TEST_VECTOR_ROOT", root)
         .env("DOCSBASE_TEST_VECTOR_MODE", mode)
-        .timeout(Duration::from_secs(15))
+        .timeout(wait::watchdog_secs(15))
         .assert()
         .success()
         .get_output()

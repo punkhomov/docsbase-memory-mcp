@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 use docsbase_memory::error::Error;
 use docsbase_memory::hybrid::work::Cancellation;
 use docsbase_memory::ipc::async_client::AsyncClient;
-use docsbase_memory::ipc::client::Client;
 use docsbase_memory::ipc::protocol::{self, Request, Response, SEARCH_CONTEXT_CAPABILITY};
 use docsbase_memory::platform;
 use docsbase_memory::search::operation::SearchOperation;
@@ -17,8 +16,12 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 const WATCHDOG: Duration = Duration::from_mins(5);
 const LITERAL_CAP: &str = "literal-query-v1";
 
+#[path = "support/daemon_client.rs"]
+mod daemon_client;
 #[path = "support/transport.rs"]
 mod test_transport;
+#[path = "support/wait.rs"]
+mod wait;
 
 struct Peer {
     transport: test_transport::TestTransport,
@@ -162,7 +165,7 @@ async fn blocking_helper_refuses_literal_and_invalid_modes_before_old_peer_dispa
         let cache = peer.cache.path().to_path_buf();
         let transport = peer.transport.clone();
         tokio::task::spawn_blocking(move || {
-            let mut client = Client::connect(&transport, &cache).expect("connect");
+            let mut client = daemon_client::connect(&transport, &cache).expect("connect");
             client.handshake_registry().expect("old scoped Hello");
             for args in [literal(), json!({"query":"widgets","query_mode":true})] {
                 let result = client.call_tool("search_docs", args);
@@ -215,7 +218,7 @@ async fn capable_blocking_helper_forwards_the_original_literal_request() {
         let cache = peer.cache.path().to_path_buf();
         let transport = peer.transport.clone();
         tokio::task::spawn_blocking(move || {
-            let mut client = Client::connect(&transport, &cache).expect("connect");
+            let mut client = daemon_client::connect(&transport, &cache).expect("connect");
             client.handshake_registry().expect("Hello");
             assert_eq!(
                 client.call_tool("search_docs", literal()).expect("tool"),
@@ -258,7 +261,7 @@ async fn failed_blocking_hello_clears_previous_literal_capability() {
         let cache = peer.cache.path().to_path_buf();
         let transport = peer.transport.clone();
         tokio::task::spawn_blocking(move || {
-            let mut client = Client::connect(&transport, &cache).expect("connect");
+            let mut client = daemon_client::connect(&transport, &cache).expect("connect");
             client.handshake_registry().expect("first Hello");
             assert!(matches!(
                 client.handshake_registry(),

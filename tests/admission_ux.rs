@@ -6,7 +6,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -22,8 +22,12 @@ use docsbase_memory::platform;
 use docsbase_memory::store::migrations::SCHEMA_VERSION;
 use docsbase_memory::store::repo::{self, DocState};
 
+#[path = "support/daemon_client.rs"]
+mod daemon_client;
 #[path = "support/transport.rs"]
 mod test_transport;
+#[path = "support/wait.rs"]
+mod wait;
 
 struct Env {
     transport: test_transport::TestTransport,
@@ -77,12 +81,17 @@ impl Env {
     fn start_daemon(&mut self) {
         let child = self
             .cmd()
-            .args(["serve", "--detached", "--grace-ms", "3000"])
+            .args([
+                "serve",
+                "--detached",
+                "--grace-ms",
+                &wait::grace_ms_arg(3_000),
+            ])
             .spawn()
             .expect("spawn daemon");
         self.daemon = Some(child);
         assert!(
-            wait_until(Duration::from_secs(10), || platform::exists(
+            wait::until(Duration::from_secs(10), || platform::exists(
                 &platform::daemon_endpoint(self.cache())
             )),
             "socket must appear"
@@ -90,13 +99,7 @@ impl Env {
     }
 
     fn client(&self) -> Client {
-        for _ in 0..100 {
-            if let Some(client) = Client::connect(&self.transport, self.cache()) {
-                return client;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        panic!("daemon not connectable");
+        daemon_client::wait_for_client(&self.transport, self.cache())
     }
 
     fn write_state(&self, build: &str, schema: u32) {
@@ -145,17 +148,6 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) {
         fs::create_dir_all(parent).expect("mkdir");
     }
     fs::write(path, bytes).expect("write file");
-}
-
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if condition() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    false
 }
 
 const DOC: &str = "# Guide\n\ninstaller prose about widgets.\n";
@@ -207,7 +199,7 @@ fn wait_for_schema_refusals(
         .collect();
     let mut seen = HashSet::new();
     let mut failures = Vec::new();
-    let observed = wait_until(WATCHER_WATCHDOG, || {
+    let observed = wait::until(WATCHER_WATCHDOG, || {
         assert_stale_state(conn, project_id, expected);
         let mut query = conn
             .prepare(
@@ -415,7 +407,7 @@ fn stale_schema_survives_file_edit() {
         b"# Guide\n\nwatcherready widgets.\n",
     );
     assert!(
-        wait_until(WATCHER_WATCHDOG, || {
+        wait::until(WATCHER_WATCHDOG, || {
             let state = indexed_state(&conn, project_id);
             if state.generation <= initial.generation
                 || !state

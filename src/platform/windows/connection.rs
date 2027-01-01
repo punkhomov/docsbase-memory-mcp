@@ -672,7 +672,7 @@ mod tests {
         let client = Connection::client(&port, &path, 4096, 1024 * 1024).unwrap();
         // No application runtime, timer or manual re-poll can supply this wake.
         let notified = observed
-            .recv_timeout(std::time::Duration::from_secs(30))
+            .recv_timeout(crate::test_wait::watchdog_secs(30))
             .is_ok();
         listening.abort();
         client.abort();
@@ -734,7 +734,7 @@ mod tests {
             paused.recv().unwrap();
         });
         active
-            .recv_timeout(std::time::Duration::from_secs(30))
+            .recv_timeout(crate::test_wait::watchdog_secs(30))
             .unwrap();
         let observed = Arc::new(ReadWake::default());
         let waker = Waker::from(observed.clone());
@@ -791,9 +791,9 @@ mod tests {
                 std::time::Instant::now() + std::time::Duration::from_millis(1),
             );
             assert_eq!(timed_out.err().unwrap().kind(), io::ErrorKind::TimedOut);
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            let mut previous_remaining = crate::test_wait::watchdog_secs(30);
+            let deadline = std::time::Instant::now() + previous_remaining;
             let mut waits = 0;
-            let mut previous_remaining = std::time::Duration::from_secs(30);
             let mut next = None;
             let connected = transport.connection_until(&endpoint, deadline, |remaining| {
                 waits += 1;
@@ -877,7 +877,7 @@ mod tests {
                 }
             };
             let (mut client, mut server) =
-                tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                tokio::time::timeout(crate::test_wait::watchdog_secs(30), async {
                     tokio::try_join!(connecting, accepting)
                 })
                 .await
@@ -932,7 +932,7 @@ mod tests {
                 prefix_read.await.map_err(io::Error::other)?;
                 let drain = server.drain()?;
                 let mut closing = Box::pin(writer.shutdown());
-                tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                tokio::time::timeout(crate::test_wait::watchdog_secs(30), async {
                     loop {
                         let progress =
                             std::future::poll_fn(|cx| Poll::Ready(closing.as_mut().poll(cx))).await;
@@ -1124,11 +1124,11 @@ mod tests {
             let listener = transport.bind_blocking(&endpoint)?;
             let _client = transport.connect_blocking(&endpoint)?;
             let mut server = listener.accept()?;
-            server.set_read_timeout(Some(std::time::Duration::from_secs(30)))?;
+            server.set_read_timeout(Some(crate::test_wait::watchdog_secs(30)))?;
             let mut first_reader = server.try_clone()?;
             std::thread::scope(|scope| -> io::Result<()> {
                 let first = scope.spawn(move || std::io::Read::read(&mut first_reader, &mut [0]));
-                let watchdog = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                let watchdog = std::time::Instant::now() + crate::test_wait::watchdog_secs(30);
                 while !server.test_read_active() && std::time::Instant::now() < watchdog {
                     std::thread::yield_now();
                 }
@@ -1280,7 +1280,7 @@ mod tests {
                 }
             };
             let (server, client) =
-                tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                tokio::time::timeout(crate::test_wait::watchdog_secs(30), async {
                     tokio::try_join!(&mut next, connecting)
                 })
                 .await
@@ -1314,7 +1314,7 @@ mod tests {
                 });
             });
             let held = observed
-                .recv_timeout(std::time::Duration::from_secs(30))
+                .recv_timeout(crate::test_wait::watchdog_secs(30))
                 .is_ok();
             Self {
                 held,
@@ -1389,7 +1389,7 @@ mod tests {
                 let retained = service.reap()?;
                 let full = matches!(service.reserve(), Err(error) if error.kind() == io::ErrorKind::WouldBlock);
                 let mut received = [0; 5];
-                let control_reply = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                let control_reply = tokio::time::timeout(crate::test_wait::watchdog_secs(30), async {
                     tokio::try_join!(async {
                         writer.write_all(b"tick\n").await?;
                         writer.flush().await
@@ -1403,7 +1403,7 @@ mod tests {
                 assert!(full, "retiring native work must exhaust the physical arena");
                 control_reply.map_err(io::Error::other)??;
                 assert_eq!(&received, b"tick\n");
-                tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                tokio::time::timeout(crate::test_wait::watchdog_secs(30), async {
                     loop {
                         if service.reap()? == 2 {
                             break Ok::<_, io::Error>(());
@@ -1555,7 +1555,7 @@ mod tests {
             });
         });
         observing
-            .recv_timeout(std::time::Duration::from_secs(30))
+            .recv_timeout(crate::test_wait::watchdog_secs(30))
             .unwrap();
         server.abort();
         server.drain().unwrap().wait_signal().unwrap();

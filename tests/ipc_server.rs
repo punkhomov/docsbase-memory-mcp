@@ -2,7 +2,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use docsbase_memory::daemon::lifecycle::stop_daemon;
 use docsbase_memory::error::Error;
@@ -17,8 +17,12 @@ use tempfile::TempDir;
 #[path = "support/search_visibility.rs"]
 mod search_visibility;
 
+#[path = "support/daemon_client.rs"]
+mod daemon_client;
 #[path = "support/transport.rs"]
 mod test_transport;
+#[path = "support/wait.rs"]
+mod wait;
 
 struct Env {
     transport: test_transport::TestTransport,
@@ -70,12 +74,17 @@ impl Env {
     fn start_daemon(&mut self) {
         let child = self
             .cmd()
-            .args(["serve", "--detached", "--grace-ms", "3000"])
+            .args([
+                "serve",
+                "--detached",
+                "--grace-ms",
+                &wait::grace_ms_arg(3_000),
+            ])
             .spawn()
             .expect("spawn daemon");
         self.daemon = Some(child);
         assert!(
-            wait_until(Duration::from_secs(10), || platform::exists(
+            wait::until(Duration::from_secs(10), || platform::exists(
                 &platform::daemon_endpoint(self.cache())
             )),
             "socket must appear"
@@ -83,13 +92,7 @@ impl Env {
     }
 
     fn client(&self) -> Client {
-        for _ in 0..100 {
-            if let Some(client) = Client::connect(&self.transport, self.cache()) {
-                return client;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        panic!("daemon not connectable");
+        daemon_client::wait_for_client(&self.transport, self.cache())
     }
 }
 
@@ -113,17 +116,6 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) {
         fs::create_dir_all(parent).expect("mkdir");
     }
     fs::write(path, bytes).expect("write file");
-}
-
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if condition() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-    false
 }
 
 fn read_response(reader: &mut BufReader<BlockingStream>) -> Response {
@@ -473,7 +465,7 @@ fn eof_removes_session() {
     assert_eq!(status["sessions"], 2);
 
     drop(first);
-    let removed = wait_until(Duration::from_secs(15), || {
+    let removed = wait::until(Duration::from_secs(15), || {
         second
             .call_tool("status", serde_json::json!({}))
             .is_ok_and(|value| value["sessions"] == 1)
@@ -599,7 +591,7 @@ fn oversized_frame_gets_protocol_error() {
         platform::connect_blocking(&env.transport, &platform::daemon_endpoint(env.cache()))
             .expect("connect");
     stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
+        .set_read_timeout(Some(wait::watchdog_secs(10)))
         .expect("read timeout");
     let mut writer = stream.try_clone().expect("clone");
     let mut reader = BufReader::new(stream);
@@ -646,7 +638,7 @@ fn client_rejects_oversized_response() {
         let _ = stream.write_all(b"\n");
     });
 
-    let mut client = Client::connect(&transport, cache.path()).expect("connect");
+    let mut client = daemon_client::connect(&transport, cache.path()).expect("connect");
     let err = client
         .call(Request::Hello {
             protocol_version: PROTOCOL_VERSION,
@@ -680,7 +672,7 @@ fn frame_boundary_is_exact() {
         platform::connect_blocking(&env.transport, &platform::daemon_endpoint(env.cache()))
             .expect("connect");
     stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
+        .set_read_timeout(Some(wait::watchdog_secs(10)))
         .expect("read timeout");
     let mut writer = stream.try_clone().expect("clone");
     let mut reader = BufReader::new(stream);
@@ -708,7 +700,7 @@ fn frame_boundary_is_exact() {
         platform::connect_blocking(&env.transport, &platform::daemon_endpoint(env.cache()))
             .expect("connect2");
     stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
+        .set_read_timeout(Some(wait::watchdog_secs(10)))
         .expect("read timeout");
     let mut writer = stream.try_clone().expect("clone2");
     let mut reader = BufReader::new(stream);

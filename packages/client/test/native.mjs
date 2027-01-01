@@ -1,4 +1,5 @@
 // Invoked by Cargo's native integration test. The package self-reference checks exports.
+import { watchdogMs } from './watchdog.ts';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -17,7 +18,12 @@ const config = {
   projectId: 1,
   expectedBuildId,
   expectedSchemaVersion: Number(rawSchema),
-  settings: { searchConnections: 3, controlConnections: 1, queueLimit: 8, requestTimeoutMs: 30000 },
+  settings: {
+    searchConnections: 3,
+    controlConnections: 1,
+    queueLimit: 8,
+    requestTimeoutMs: watchdogMs(30000),
+  },
 };
 const exec = promisify(execFile);
 const run = async (args) =>
@@ -25,7 +31,7 @@ const run = async (args) =>
     await exec(binary, args, {
       cwd: root,
       env: process.env,
-      timeout: 60000,
+      timeout: watchdogMs(60000),
       maxBuffer: 8 * 1024 * 1024,
     })
   ).stdout;
@@ -38,12 +44,12 @@ const make = (overrides) => {
 let daemon;
 let daemonExit;
 let daemonLog = '';
-async function start(args = ['--grace-ms', '60000']) {
+async function start(args = ['--grace-ms', String(watchdogMs(60000))]) {
   mkdirSync(join(cache, 'state'), { recursive: true });
   // Subscribe before spawn, then probe before waiting: no missed readiness edge.
   const events = watch(join(cache, 'state'));
   const stopped = new AbortController();
-  const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(60000)]);
+  const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(watchdogMs(60000))]);
   daemon = spawn(binary, ['serve', ...args], {
     cwd: root,
     env: process.env,
@@ -89,7 +95,7 @@ try {
   symlinkSync(canonicalAlpha, alpha, 'junction');
   for (const dir of [alpha, beta, join(alpha, 'guides'), join(root, 'config')])
     mkdirSync(dir, { recursive: true });
-  for (const dir of [alpha, beta]) await exec('git', ['init', dir], { timeout: 60000 });
+  for (const dir of [alpha, beta]) await exec('git', ['init', dir], { timeout: watchdogMs(60000) });
   writeFileSync(join(root, 'config', 'config.toml'), 'auto_index = false\nhybrid = false\n');
   writeFileSync(
     join(alpha, 'guides', 'install.md'),

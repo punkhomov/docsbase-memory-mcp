@@ -1,3 +1,4 @@
+import { watchdogMs } from './watchdog.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
@@ -19,7 +20,7 @@ const nativeEndpoint =
   process.platform === 'win32' ? String.raw`\\.\pipe\docsbase-client-test` : '/tmp/client.sock';
 
 test('native Hello + read-only binding, including fragmented UTF-8', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const methods: string[] = [];
   const endpoint = await peer(t, (request, socket) => {
@@ -70,7 +71,7 @@ for (const [name, data] of Object.entries({
   },
   capability: { ...hello.data, capabilities: ['panel-read-v1'] },
 }))
-  test(`rejects Hello ${name} before bind`, { timeout: 10000 }, async (t) => {
+  test(`rejects Hello ${name} before bind`, { timeout: watchdogMs(10000) }, async (t) => {
     const requests: string[] = [];
     const closed = deferred();
     const endpoint = await peer(t, (request, socket) => {
@@ -159,7 +160,7 @@ for (const [name, response] of Object.entries({
   extra: line(ok) + line(ok),
   unknownKind: '{"kind":"Future"}\n',
 }))
-  test(`poisons connection on ${name} frame`, { timeout: 10000 }, async (t) => {
+  test(`poisons connection on ${name} frame`, { timeout: watchdogMs(10000) }, async (t) => {
     const endpoint = await peer(t, (request, socket) => {
       if (request.method === 'Hello') socket.write(line(hello));
       else if (request.method === 'BindReadOnly') socket.write(line(ok));
@@ -172,7 +173,7 @@ for (const [name, response] of Object.entries({
     await assert.rejects(connection.exchange(control, operation()));
   });
 
-test('outbound frame cap checked before write', { timeout: 10000 }, async (t) => {
+test('outbound frame cap checked before write', { timeout: watchdogMs(10000) }, async (t) => {
   let calls = 0;
   const endpoint = await peer(t, (request, socket) => {
     calls++;
@@ -258,7 +259,7 @@ test('runtime citation validation rejects invalid types while preserving additio
   }
 });
 
-test('aborted Hello closes exchange without binding', { timeout: 10000 }, async (t) => {
+test('aborted Hello closes exchange without binding', { timeout: watchdogMs(10000) }, async (t) => {
   const controller = new AbortController();
   const requests: string[] = [];
   const endpoint = await peer(t, (request) => {

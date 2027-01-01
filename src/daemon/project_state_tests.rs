@@ -5,7 +5,9 @@ use crate::store::models::Project;
 use std::sync::mpsc as sync_mpsc;
 
 // Failure watchdog only: successful ordering is driven by channel messages.
-const WATCHDOG: Duration = Duration::from_mins(1);
+fn watchdog() -> Duration {
+    crate::test_wait::watchdog(Duration::from_mins(1))
+}
 
 struct Fixture {
     shared: Arc<Shared>,
@@ -111,7 +113,7 @@ fn assert_obsolete_build_is_discarded(fail_build: bool) {
                     );
                     entered_tx.send(()).expect("old construction entered");
                     release_rx
-                        .recv_timeout(WATCHDOG)
+                        .recv_timeout(watchdog())
                         .expect("release old construction");
                     if fail_build {
                         Err(Error::Admission {
@@ -123,7 +125,7 @@ fn assert_obsolete_build_is_discarded(fail_build: bool) {
                 })
         });
         entered_rx
-            .recv_timeout(WATCHDOG)
+            .recv_timeout(watchdog())
             .expect("old config captured");
         fixture.write_config("hybrid = false\nmax_docs_per_project = 23\n");
         let reloaded = fixture.shared.open_project_config(&fixture.project);
@@ -262,13 +264,13 @@ fn project_reload_serializes_one_project_without_locking_the_global_map() {
                     assert_eq!(config.max_docs_per_project, 11);
                     entered_tx.send(()).expect("first reload entered");
                     release_rx
-                        .recv_timeout(WATCHDOG)
+                        .recv_timeout(watchdog())
                         .expect("release first reload");
                     crate::hybrid::from_config(&config.hybrid_cfg, &config.providers)
                 })
         });
         entered_rx
-            .recv_timeout(WATCHDOG)
+            .recv_timeout(watchdog())
             .expect("first constructing");
         let slot = fixture.shared.project_slot(fixture.project.id);
         assert!(matches!(
@@ -299,7 +301,7 @@ fn project_reload_serializes_one_project_without_locking_the_global_map() {
             fixture.shared.open_project_config(&fixture.project)
         });
         attempt_rx
-            .recv_timeout(WATCHDOG)
+            .recv_timeout(watchdog())
             .expect("second caller started");
         release_tx.send(()).expect("release first reload");
         assert_eq!(
@@ -555,13 +557,13 @@ fn active_preparation_blocks_publication_without_blocking_state_reads() {
             slot_ref.with_preparation(before_ref, || {
                 entered_tx.send(()).expect("preparation entered");
                 release_rx
-                    .recv_timeout(WATCHDOG)
+                    .recv_timeout(watchdog())
                     .expect("release active preparation");
                 Ok(())
             })
         });
         entered_rx
-            .recv_timeout(WATCHDOG)
+            .recv_timeout(watchdog())
             .expect("active read phase");
         let reload = scope.spawn(|| {
             fixture.shared.open_project_config_observing_contention(
@@ -570,7 +572,7 @@ fn active_preparation_blocks_publication_without_blocking_state_reads() {
                 || contended_tx.send(()).expect("publication WRITE contended"),
             )
         });
-        let contended = contended_rx.recv_timeout(WATCHDOG);
+        let contended = contended_rx.recv_timeout(watchdog());
         let observed = slot
             .state
             .try_lock()

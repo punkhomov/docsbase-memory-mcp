@@ -1,3 +1,4 @@
+import { watchdogMs } from '../../../packages/client/test/watchdog.ts';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import http, { type ClientRequest } from 'node:http';
@@ -16,7 +17,7 @@ function deferred<T = void>() {
   });
   return { promise, resolve, reject };
 }
-function input() {
+function input(requestTimeoutMs = watchdogMs(10000)) {
   return {
     http: {
       host: '127.0.0.1',
@@ -32,10 +33,10 @@ function input() {
       maxQueryBytes: 128,
       maxResultBytes: 4096,
       maxHits: 10,
-      requestTimeoutMs: 10000,
-      headersTimeoutMs: 10000,
+      requestTimeoutMs,
+      headersTimeoutMs: requestTimeoutMs,
       headerCheckIntervalMs: 1000,
-      idleTimeoutMs: 10000,
+      idleTimeoutMs: watchdogMs(10000),
       keepAliveTimeoutMs: 1000,
       maxRequestsPerSocket: 20,
     },
@@ -49,7 +50,7 @@ function input() {
         searchConnections: 1,
         controlConnections: 1,
         queueLimit: 1,
-        requestTimeoutMs: 10000,
+        requestTimeoutMs,
       },
     },
   };
@@ -318,7 +319,7 @@ test('JSON preparation consuming the original HTTP deadline never reaches the SD
     calls++;
     return [];
   };
-  const { port } = await setup(t, api);
+  const { port } = await setup(t, api, input(10000));
   assert.equal((await request(port, '/search', '{"query":"spentwidget"}').result).status, 504);
   assert.equal(calls, 0);
 });

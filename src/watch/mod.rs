@@ -2410,7 +2410,7 @@ mod tests {
         let changed = project.canonical_root.join("changed.md");
         fs::write(&changed, "# Change").unwrap();
 
-        let until = Instant::now() + Duration::from_secs(8);
+        let until = Instant::now() + crate::test_wait::watchdog_secs(8);
         loop {
             if let Ok(batch) = rx.try_recv() {
                 assert!(batch.contains(&changed), "{batch:?}");
@@ -2451,10 +2451,12 @@ mod tests {
         )
         .unwrap();
         fs::write(root.path().join("changed.md"), "# Change").unwrap();
-        attempt.recv_timeout(Duration::from_secs(10)).unwrap();
+        attempt
+            .recv_timeout(crate::test_wait::watchdog_secs(10))
+            .unwrap();
 
         guard.begin_retirement();
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + crate::test_wait::watchdog_secs(5);
         while !guard.finished() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(10));
         }

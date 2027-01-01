@@ -1,3 +1,4 @@
+import { watchdogMs } from './watchdog.ts';
 import net, { type Socket } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -52,7 +53,7 @@ export async function peer(
   });
   return endpoint;
 }
-export function options(endpoint: string) {
+export function options(endpoint: string, requestTimeoutMs = watchdogMs(10000)) {
   return {
     endpoint,
     projectId: 7,
@@ -62,7 +63,7 @@ export function options(endpoint: string) {
       searchConnections: 2,
       controlConnections: 1,
       queueLimit: 2,
-      requestTimeoutMs: 10000,
+      requestTimeoutMs,
     },
   };
 }

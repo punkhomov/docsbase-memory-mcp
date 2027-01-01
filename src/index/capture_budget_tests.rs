@@ -31,7 +31,7 @@ fn many_legal_files_refuse_next_capture_before_any_following_copy_and_release_ch
     let mut account = budget.reserve(0).unwrap();
     let operation = crate::search::operation::SearchOperation::with_timeout(
         std::time::Instant::now(),
-        std::time::Duration::from_secs(60),
+        crate::test_wait::watchdog_secs(60),
         crate::hybrid::work::Cancellation::new(),
     )
     .unwrap();
@@ -129,7 +129,7 @@ fn large_legal_capture_charges_live_plan_and_releases_each_destroyed_file_worksp
     let mut account = budget.reserve(0).unwrap();
     let operation = crate::search::operation::SearchOperation::with_timeout(
         std::time::Instant::now(),
-        std::time::Duration::from_secs(60),
+        crate::test_wait::watchdog_secs(60),
         crate::hybrid::work::Cancellation::new(),
     )
     .unwrap();
@@ -184,7 +184,7 @@ fn refused_parser_workspace_never_constructs_the_eager_parser() {
     let mut account = budget.reserve(0).unwrap();
     let operation = crate::search::operation::SearchOperation::with_timeout(
         std::time::Instant::now(),
-        std::time::Duration::from_secs(60),
+        crate::test_wait::watchdog_secs(60),
         crate::hybrid::work::Cancellation::new(),
     )
     .unwrap();
@@ -236,7 +236,7 @@ fn invalid_utf8_files_release_dead_scratch_and_preserve_the_valid_document() {
     let mut account = budget.reserve(0).unwrap();
     let operation = crate::search::operation::SearchOperation::with_timeout(
         std::time::Instant::now(),
-        std::time::Duration::from_secs(60),
+        crate::test_wait::watchdog_secs(60),
         crate::hybrid::work::Cancellation::new(),
     )
     .unwrap();
@@ -287,7 +287,7 @@ fn large_plain_document_reserves_eager_capacity_and_retained_chunks_within_uncha
     let account = budget.reserve(0).unwrap();
     let operation = crate::search::operation::SearchOperation::with_timeout(
         std::time::Instant::now(),
-        std::time::Duration::from_secs(60),
+        crate::test_wait::watchdog_secs(60),
         crate::hybrid::work::Cancellation::new(),
     )
     .unwrap();

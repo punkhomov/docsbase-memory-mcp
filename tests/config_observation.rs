@@ -1,3 +1,7 @@
+#[cfg(unix)]
+#[path = "support/wait.rs"]
+mod wait;
+
 use std::process::Command;
 
 #[test]
@@ -525,7 +529,7 @@ mod unix {
             .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + wait::watchdog_secs(10);
         loop {
             if child.try_wait().unwrap().is_some() {
                 break;

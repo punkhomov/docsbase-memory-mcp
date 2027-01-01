@@ -1,4 +1,8 @@
 //! Rust-owned wire fixture and native Node/IPC acceptance (#79, stage C).
+#[cfg(feature = "web")]
+#[path = "support/wait.rs"]
+mod wait;
+
 use docsbase_memory::{
     error::Error,
     ipc::{
@@ -132,7 +136,7 @@ fn rust_wire_fixture_matches_node_contract() {
 #[test]
 fn official_node_client_searches_real_daemon_and_reconnects() {
     use docsbase_memory::platform::{self, Endpoint};
-    use std::{path::PathBuf, time::Duration};
+    use std::path::PathBuf;
     struct Cleanup(PathBuf);
     impl Drop for Cleanup {
         fn drop(&mut self) {
@@ -160,7 +164,7 @@ fn official_node_client_searches_real_daemon_and_reconnects() {
         .env("DOCSBASE_DATA_DIR", root.path().join("data"))
         .env_remove("OPENROUTER_API_KEY")
         .env_remove("ORT_DYLIB_PATH")
-        .timeout(Duration::from_secs(240));
+        .timeout(wait::watchdog_secs(240));
     let output = node.assert().success().get_output().clone();
     let summary: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(summary["nativeIpc"], true);

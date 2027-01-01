@@ -1,6 +1,9 @@
 //! `status` telemetry: the ANN tier state and the index generation
 //! (spec `search-telemetry`, FR-5/FR-6).
 
+#[path = "support/wait.rs"]
+mod wait;
+
 use docsbase_memory::config::Config;
 use docsbase_memory::daemon::registry;
 use docsbase_memory::daemon::session::Stats;
@@ -115,7 +118,7 @@ fn status_reports_ready_after_an_ann_search() {
     .expect("search");
     // The first search starts the build; wait for it to publish, then search
     // again so the recorded outcome is `ready` rather than `building`.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_mins(2);
+    let deadline = std::time::Instant::now() + wait::watchdog(std::time::Duration::from_mins(2));
     while std::time::Instant::now() < deadline {
         if matches!(
             dense

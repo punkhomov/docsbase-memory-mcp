@@ -35,8 +35,12 @@ const FRESHNESS_BUDGET: Duration = Duration::from_secs(5);
 /// 30 s per 1000 files, so unbounded growth would starve the watcher).
 const NOTE_SLOTS: usize = 32;
 
+#[path = "support/daemon_client.rs"]
+mod daemon_client;
 #[path = "support/transport.rs"]
 mod test_transport;
+#[path = "support/wait.rs"]
+mod wait;
 
 struct Env {
     transport: test_transport::TestTransport,
@@ -78,7 +82,12 @@ impl Env {
     fn start_daemon(&mut self) {
         let child = self
             .cmd()
-            .args(["serve", "--detached", "--grace-ms", "3000"])
+            .args([
+                "serve",
+                "--detached",
+                "--grace-ms",
+                &wait::grace_ms_arg(3_000),
+            ])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -86,7 +95,7 @@ impl Env {
             .expect("spawn daemon");
         self.daemon = Some(child);
         assert!(
-            wait_until(Duration::from_secs(10), Duration::from_millis(20), || {
+            wait::until(Duration::from_secs(10), || {
                 platform::exists(&platform::daemon_endpoint(self.cache()))
                     && self.cache().join("state/daemon.json").exists()
             }),
@@ -100,13 +109,7 @@ impl Env {
     }
 
     fn client(&self) -> Client {
-        for _ in 0..100 {
-            if let Some(client) = Client::connect(&self.transport, self.cache()) {
-                return client;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        panic!("daemon not connectable");
+        daemon_client::wait_for_client(&self.transport, self.cache())
     }
 }
 

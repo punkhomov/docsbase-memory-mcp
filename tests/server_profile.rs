@@ -7,11 +7,15 @@ use docsbase_memory::ipc::client::Client;
 use docsbase_memory::ipc::protocol::Request;
 use docsbase_memory::platform;
 
+#[path = "support/daemon_client.rs"]
+mod daemon_client;
 #[cfg(unix)]
 #[path = "support/mcp_result.rs"]
 mod mcp_result;
 #[path = "support/transport.rs"]
 mod test_transport;
+#[path = "support/wait.rs"]
+mod wait;
 
 struct Daemon(Child);
 impl Drop for Daemon {
@@ -31,7 +35,7 @@ fn cli(cache: &Path, config: &Path) -> Command {
 }
 
 fn await_started(transport: &platform::Transport, daemon: &mut Daemon, cache: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + wait::watchdog_secs(10);
     loop {
         if let Some(status) = daemon.0.try_wait().unwrap() {
             let mut diagnostic = String::new();
@@ -45,7 +49,7 @@ fn await_started(transport: &platform::Transport, daemon: &mut Daemon, cache: &P
             panic!("daemon startup failed: {status}: {diagnostic}");
         }
         if platform::exists(&platform::daemon_endpoint(cache))
-            && let Some(mut client) = Client::connect(transport, cache)
+            && let Some(mut client) = daemon_client::connect(transport, cache)
             && client.handshake_registry().is_ok()
         {
             return;
@@ -75,7 +79,7 @@ fn seed_empty_v5(cache: &Path) {
 
 #[cfg(unix)]
 fn wait_for(mut done: impl FnMut() -> bool, context: &str) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + wait::watchdog_secs(10);
     while !done() {
         assert!(Instant::now() < deadline, "{context}");
         std::thread::sleep(Duration::from_millis(10));
@@ -123,10 +127,15 @@ fn assert_catalog_views(client: &mut Client, updated: i64, state: &str, other: i
     }
 }
 
-fn start_shared_daemon(cache: &Path, config: &Path) -> (Daemon, test_transport::TestTransport) {
+fn start_configured_daemon(
+    cache: &Path,
+    config: &Path,
+    args: &[&str],
+) -> (Daemon, test_transport::TestTransport) {
     let mut daemon = Daemon(
         cli(cache, config)
             .arg("serve")
+            .args(args)
             .current_dir(config)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -159,9 +168,13 @@ fn shared_v5_watcher_updates_one_project_while_another_remains_searchable() {
         index_project_through_cli(cache.path(), config.path(), first.path(), "earlierlemur");
     let other_id =
         index_project_through_cli(cache.path(), config.path(), other.path(), "separateotter");
-    let (_daemon, transport) = start_shared_daemon(cache.path(), config.path());
+    let (_daemon, transport) = start_configured_daemon(
+        cache.path(),
+        config.path(),
+        &["--grace-ms", &wait::grace_ms_arg(5_000)],
+    );
     let client = |id| {
-        let mut client = Client::connect(&transport, cache.path()).unwrap();
+        let mut client = daemon_client::connect(&transport, cache.path()).unwrap();
         client.handshake_registry().unwrap();
         client
             .call(Request::BindReadOnly {
@@ -243,10 +256,14 @@ fn shared_v5_indexes_new_projects_and_syncs_an_existing_project() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(config.path().join("config.toml"), "config_version = 2\n").unwrap();
     seed_empty_v5(cache.path());
-    let (_daemon, transport) = start_shared_daemon(cache.path(), config.path());
+    let (_daemon, transport) = start_configured_daemon(
+        cache.path(),
+        config.path(),
+        &["--grace-ms", &wait::grace_ms_arg(5_000)],
+    );
     let project_id =
         index_project_through_cli(cache.path(), config.path(), root.path(), "connectedvireo");
-    let mut client = Client::connect(&transport, cache.path()).unwrap();
+    let mut client = daemon_client::connect(&transport, cache.path()).unwrap();
     client.handshake_registry().unwrap();
     let bound = client
         .call(Request::RegisterSession {
@@ -317,7 +334,7 @@ fn indexed_global_website_profile_masks_shared_watcher_setting() {
     );
     let transport = test_transport::TestTransport::new(4);
     await_started(&transport, &mut daemon, cache.path());
-    let mut client = Client::connect(&transport, cache.path()).unwrap();
+    let mut client = daemon_client::connect(&transport, cache.path()).unwrap();
     client.handshake_registry().unwrap();
     let status = client.call_tool("status", serde_json::json!({})).unwrap();
     assert_eq!(status["watchers"], 0);
@@ -409,8 +426,8 @@ fn fresh_v2_website_index_initializes_and_reopens_its_catalog() {
         (epoch, generation)
     };
     let (epoch, generation) = identity(&cache);
-    let (mut daemon, transport) = start_shared_daemon(&cache, config.path());
-    let mut client = Client::connect(&transport, &cache).unwrap();
+    let (mut daemon, transport) = start_configured_daemon(&cache, config.path(), &[]);
+    let mut client = daemon_client::connect(&transport, &cache).unwrap();
     client.handshake_registry().unwrap();
     client
         .call(Request::BindReadOnly {
@@ -557,7 +574,7 @@ fn cli_project_selects_a_complete_website_profile_from_unrelated_cwd() {
     );
     let transport = test_transport::TestTransport::new(4);
     await_started(&transport, &mut daemon, cache.path());
-    let mut client = Client::connect(&transport, cache.path()).unwrap();
+    let mut client = daemon_client::connect(&transport, cache.path()).unwrap();
     client.handshake_registry().unwrap();
     let status = client.call_tool("status", serde_json::json!({})).unwrap();
     assert_eq!(status["watchers"], 0);
@@ -617,7 +634,7 @@ impl ProfileEnv {
         daemon
     }
     fn connect(&self) -> Client {
-        let mut client = Client::connect(&self.transport, self.cache.path()).unwrap();
+        let mut client = daemon_client::connect(&self.transport, self.cache.path()).unwrap();
         client.handshake_registry().unwrap();
         client
     }
@@ -763,7 +780,12 @@ fn website_readers_bind_readonly_and_explicit_sync_updates_real_index_with_watch
 #[test]
 fn explicit_shared_replaces_global_website_and_invalid_selectors_never_start() {
     let env = ProfileEnv::indexed();
-    let mut shared = env.start(&["--profile", "shared", "--grace-ms", "60000"]);
+    let mut shared = env.start(&[
+        "--profile",
+        "shared",
+        "--grace-ms",
+        &wait::grace_ms_arg(60_000),
+    ]);
     let status = env
         .connect()
         .call_tool("status", serde_json::json!({}))
@@ -791,7 +813,7 @@ fn explicit_shared_replaces_global_website_and_invalid_selectors_never_start() {
             .output()
             .unwrap();
         assert!(!output.status.success(), "{output:?}");
-        assert!(Client::connect(&env.transport, env.cache.path()).is_none());
+        assert!(daemon_client::connect(&env.transport, env.cache.path()).is_none());
     }
 }
 
@@ -818,7 +840,7 @@ fn wrong_schema_cli_admission_creates_no_conflict_listener_or_runtime_state() {
     for name in ["state", "logs", "vectors.db"] {
         assert!(!env.cache.path().join(name).exists(), "unexpected {name}");
     }
-    assert!(Client::connect(&env.transport, env.cache.path()).is_none());
+    assert!(daemon_client::connect(&env.transport, env.cache.path()).is_none());
 }
 
 #[test]
@@ -922,7 +944,7 @@ fn observe_startup_failure(env: &ProfileEnv, args: &[&str]) -> StartupFailure {
             .spawn()
             .unwrap(),
     );
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + wait::watchdog_secs(10);
     let mut status = None;
     let mut published = false;
     while Instant::now() < deadline {
@@ -1012,7 +1034,12 @@ fn explicit_shared_retains_legacy_source_fallback_and_readonly_unbound_binding()
     ] {
         let env = ProfileEnv::indexed();
         std::fs::write(env.config.path().join("config.toml"), source).unwrap();
-        let mut daemon = env.start(&["--profile", "shared", "--grace-ms", "60000"]);
+        let mut daemon = env.start(&[
+            "--profile",
+            "shared",
+            "--grace-ms",
+            &wait::grace_ms_arg(60_000),
+        ]);
         let mut client = env.connect();
         assert!(matches!(
             client
@@ -1103,13 +1130,18 @@ fn explicit_project_status_uses_fixed_readonly_binding_from_unrelated_cwd() {
         !output.status.success(),
         "explicit project status needs the daemon"
     );
-    assert!(Client::connect(&env.transport, env.cache.path()).is_none());
+    assert!(daemon_client::connect(&env.transport, env.cache.path()).is_none());
 }
 
 #[test]
 fn explicit_status_is_unavailable_in_shared_and_does_not_register_unknown_roots() {
     let env = ProfileEnv::indexed();
-    let mut shared = env.start(&["--profile", "shared", "--grace-ms", "60000"]);
+    let mut shared = env.start(&[
+        "--profile",
+        "shared",
+        "--grace-ms",
+        &wait::grace_ms_arg(60_000),
+    ]);
     let output = cli(env.cache.path(), env.config.path())
         .args(["status", "--project"])
         .arg(env.root.path())
@@ -1211,7 +1243,7 @@ fn assert_mcp_catalog_binding(cache: &Path, config: &Path, root: &Path, expected
     });
     let receive = || -> Value {
         let line = replies
-            .recv_timeout(Duration::from_secs(10))
+            .recv_timeout(wait::watchdog_secs(10))
             .unwrap()
             .unwrap();
         serde_json::from_str(&line).unwrap()
@@ -1342,7 +1374,7 @@ fn website_serves_and_replaces_an_existing_v5_generation() {
     );
     let transport = test_transport::TestTransport::new(4);
     await_started(&transport, &mut daemon, &cache_alias);
-    let mut probe = Client::connect(&transport, &cache_alias).unwrap();
+    let mut probe = daemon_client::connect(&transport, &cache_alias).unwrap();
     assert!(matches!(
         probe
             .call(Request::Hello {
@@ -1370,7 +1402,7 @@ fn website_serves_and_replaces_an_existing_v5_generation() {
     assert_eq!(status["ready"], true);
     assert_eq!(run(&["search", "websitefirsthelix"])[0]["path"], "guide.md");
 
-    let mut client = Client::connect(&transport, &cache_alias).unwrap();
+    let mut client = daemon_client::connect(&transport, &cache_alias).unwrap();
     client.handshake_registry().unwrap();
     client
         .call(Request::BindReadOnly {
@@ -1507,14 +1539,14 @@ fn website_serves_and_replaces_an_existing_v5_generation() {
         "a row without its native owner cannot be joined"
     );
     drop(client);
-    let mut client = Client::connect(&transport, &cache_alias).unwrap();
+    let mut client = daemon_client::connect(&transport, &cache_alias).unwrap();
     client.handshake_registry().unwrap();
     let retired = client
         .call_tool("sync_status", json!({"job_id": orphan}))
         .unwrap();
     assert_eq!(retired["state"], "error");
     assert_eq!(retired["stats"]["orphaned"], true);
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + wait::watchdog_secs(10);
     loop {
         let result = client
             .call_tool("sync_status", json!({"job_id": job}))

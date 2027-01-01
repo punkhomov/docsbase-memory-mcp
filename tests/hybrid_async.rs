@@ -1,5 +1,8 @@
 #![cfg(feature = "hybrid-remote")]
 
+#[path = "support/wait.rs"]
+mod wait;
+
 use docsbase_memory::hybrid::openrouter::ReqwestTransport;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -46,10 +49,11 @@ impl AsyncTransport for Scripted {
 }
 
 fn call() -> RemoteCall {
-    let settings = docsbase_memory::search::settings::standalone().unwrap();
-    RemoteCall::new(
-        SearchOperation::new(settings.settings(), Instant::now(), Cancellation::new()).unwrap(),
-    )
+    let mut settings = docsbase_memory::search::settings::standalone()
+        .unwrap()
+        .into_settings();
+    settings.request_timeout_ms = wait::watchdog_ms(settings.request_timeout_ms);
+    RemoteCall::new(SearchOperation::new(&settings, Instant::now(), Cancellation::new()).unwrap())
 }
 
 fn request() -> WireRequest {
@@ -60,8 +64,14 @@ fn request() -> WireRequest {
     }
 }
 
-fn immediate_policy() -> remote_settings::RemoteSettings {
+fn wire_policy() -> remote_settings::RemoteSettings {
     let mut policy = remote_settings::standalone().unwrap().into_settings();
+    policy.attempt_timeout_ms = wait::watchdog_ms(policy.attempt_timeout_ms);
+    policy
+}
+
+fn immediate_policy() -> remote_settings::RemoteSettings {
+    let mut policy = wire_policy();
     policy.retry_initial_ms = 0;
     policy.retry_max_ms = 0;
     policy.jitter_max_ms = 0;
@@ -157,7 +167,7 @@ async fn final_attempt_returns_without_waiting_for_backoff() {
     let call = call();
     let req = request();
     // An admitted error codec may suspend; the final retry must not sleep.
-    let error = tokio::time::timeout(Duration::from_secs(5), execution.post(&call, &req))
+    let error = tokio::time::timeout(wait::watchdog_secs(5), execution.post(&call, &req))
         .await
         .unwrap()
         .unwrap_err();
@@ -355,7 +365,7 @@ async fn response_cap_checks_actual_body_before_retaining_excess() {
         headers: vec![],
         body: "{}".into(),
     };
-    let error = AsyncTransport::post_json(&transport, &req, Duration::from_secs(5))
+    let error = AsyncTransport::post_json(&transport, &req, wait::watchdog_secs(5))
         .await
         .unwrap_err();
     assert!(matches!(
@@ -555,7 +565,7 @@ fn queued_cpu_work_is_skipped(shutdown: bool) {
         release.send(()).unwrap();
         occupied.await.unwrap();
         tokio::time::timeout(
-            Duration::from_secs(5),
+            wait::watchdog_secs(5),
             execution.drain(Duration::from_millis(1)),
         )
         .await
@@ -570,11 +580,8 @@ fn queued_cpu_work_is_skipped(shutdown: bool) {
 
 #[tokio::test]
 async fn async_retry_consumes_exactly_the_owner_attempt_budget() -> Result<()> {
-    let mut policy = remote_settings::standalone()?.into_settings();
+    let mut policy = immediate_policy();
     policy.retry_attempts = 3;
-    policy.retry_initial_ms = 0;
-    policy.retry_max_ms = 0;
-    policy.jitter_max_ms = 0;
     let transport = Arc::new(Scripted {
         statuses: Mutex::new([429, 503, 200].into()),
         calls: AtomicUsize::new(0),
@@ -595,7 +602,7 @@ async fn async_retry_consumes_exactly_the_owner_attempt_budget() -> Result<()> {
 async fn cancellation_during_network_releases_stage_without_a_retry() -> Result<()> {
     use std::future::Future;
     use std::task::Poll;
-    let policy = remote_settings::standalone()?.into_settings();
+    let policy = wire_policy();
     let transport = Arc::new(Scripted {
         statuses: Mutex::new([200].into()),
         calls: AtomicUsize::new(0),

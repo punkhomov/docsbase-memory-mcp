@@ -1,5 +1,6 @@
 //! Controlled real cold journal-mode contention, separate from initialized allocators.
 use super::*;
+use crate::test_wait::watchdog_secs;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -97,12 +98,12 @@ fn cold_constructor_serializes_sqlite_until_schema_initialization_finishes() {
         let _hook = InitializationHook::new(move |phase| {
             if phase == Phase::AfterWal {
                 entered.send(()).unwrap();
-                proceed.recv_timeout(Duration::from_secs(10)).unwrap();
+                proceed.recv_timeout(watchdog_secs(10)).unwrap();
             }
         });
         VectorCache::open(&path)
     });
-    let first_entered = observed.recv_timeout(Duration::from_secs(10));
+    let first_entered = observed.recv_timeout(watchdog_secs(10));
     let (decision, observed) = mpsc::channel();
     let path = root.path().to_path_buf();
     let second = std::thread::spawn(move || {
@@ -114,7 +115,7 @@ fn cold_constructor_serializes_sqlite_until_schema_initialization_finishes() {
         });
         VectorCache::open(&path)
     });
-    let second_phase = observed.recv_timeout(Duration::from_secs(10));
+    let second_phase = observed.recv_timeout(watchdog_secs(10));
     let _ = release.send(());
     let first = first.join().unwrap();
     let second = second.join().unwrap();
@@ -143,12 +144,12 @@ fn held_owned_initialization(
         let _hook = InitializationHook::new(move |phase| {
             if phase == Phase::AfterWal {
                 entered.send(()).unwrap();
-                proceed.recv_timeout(Duration::from_secs(10)).unwrap();
+                proceed.recv_timeout(watchdog_secs(10)).unwrap();
             }
         });
         owner.connect()
     });
-    observed.recv_timeout(Duration::from_secs(10)).unwrap();
+    observed.recv_timeout(watchdog_secs(10)).unwrap();
     (release, worker)
 }
 
@@ -277,7 +278,7 @@ fn cold_constructor_retries_real_wal_busy_after_initializer_releases() {
             let observation = Rc::new(move |kind| {
                 if first.replace(false) {
                     busy.send((index, kind, started.elapsed())).unwrap();
-                    proceed.recv_timeout(Duration::from_secs(10)).unwrap();
+                    proceed.recv_timeout(watchdog_secs(10)).unwrap();
                 }
             });
             let on_busy = observation.clone();
@@ -302,7 +303,7 @@ fn cold_constructor_retries_real_wal_busy_after_initializer_releases() {
         }));
     }
     let observed: Vec<_> = (0..2)
-        .map(|_| observed.recv_timeout(Duration::from_secs(10)))
+        .map(|_| observed.recv_timeout(watchdog_secs(10)))
         .collect();
     assert!(
         matches!(

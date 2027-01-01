@@ -237,7 +237,6 @@ mod tests {
         use std::process::{Child, Command, Stdio};
         use std::sync::mpsc;
         use std::thread::JoinHandle;
-        use std::time::Duration;
 
         use super::*;
 
@@ -343,7 +342,9 @@ mod tests {
                 result
             }));
             // X11 test-control watchdog: detect deadlock, not processing latency.
-            let completed = completed_rx.recv_timeout(Duration::from_secs(10)).is_ok();
+            let completed = completed_rx
+                .recv_timeout(crate::test_wait::watchdog_secs(10))
+                .is_ok();
             if !completed {
                 let _ = child.process.kill();
             }

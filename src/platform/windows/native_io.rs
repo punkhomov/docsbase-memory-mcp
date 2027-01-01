@@ -39,7 +39,7 @@ pub(super) struct HandleToken {
 impl HandleToken {
     #[cfg(test)]
     pub(super) async fn test_native_terminal(&self) {
-        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::time::timeout(crate::test_wait::watchdog_secs(30), async {
             while !self.terminal() {
                 tokio::task::yield_now().await;
             }

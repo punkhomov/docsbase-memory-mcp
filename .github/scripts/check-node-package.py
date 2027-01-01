@@ -7,6 +7,8 @@ import sys
 import tarfile
 import tempfile
 
+from ci_watchdog import watchdog_seconds
+
 
 def check(archive_dir: Path) -> None:
     archives = list(archive_dir.glob("*.tgz"))
@@ -51,7 +53,7 @@ const endpoint = process.platform === 'win32' ? String.raw`\\\\.\\pipe\\docsbase
 const client = new sdk.DocsbaseClient({endpoint,projectId:1,expectedBuildId:'test',expectedSchemaVersion:2,
 settings:{searchConnections:1,controlConnections:1,queueLimit:0,requestTimeoutMs:1000}});
 client.close(); await assert.rejects(client.search('x'), {kind:'closed'});
-"""], cwd=root, check=True, timeout=30)
+"""], cwd=root, check=True, timeout=watchdog_seconds(30))
         consumer = root / "consumer.mts"
         consumer.write_text("""
 import { DocsbaseClient, DocsbaseError, type ClientOptions, type SearchHit } from '@docsbase/client';
@@ -72,7 +74,7 @@ void generation; void lossy; void new DocsbaseError('closed', 'closed'); client.
                         "--noEmit", "--strict", "--module", "NodeNext", "--moduleResolution", "NodeNext",
                         "--target", "ES2024", "--types", "node", "--typeRoots",
                         str(client / "node_modules/@types"), str(consumer)],
-                       cwd=root, check=True, timeout=60)
+                       cwd=root, check=True, timeout=watchdog_seconds(60))
     print("Node client npm artifact: exports, offline JS, exact-ID declarations and no runtime deps OK")
 
 

@@ -11,6 +11,8 @@ use docsbase_memory::platform::{self, Endpoint};
 
 #[path = "support/transport.rs"]
 mod test_transport;
+#[path = "support/wait.rs"]
+mod wait;
 
 #[test]
 fn roundtrip_and_remove() {
@@ -52,7 +54,7 @@ fn roundtrip_and_remove() {
     });
 
     ready_rx
-        .recv_timeout(std::time::Duration::from_secs(5))
+        .recv_timeout(wait::watchdog_secs(5))
         .expect("listener bound");
     assert!(platform::exists(&endpoint), "bound endpoint must exist");
     assert!(platform::connect_probe(&endpoint), "probe must connect");

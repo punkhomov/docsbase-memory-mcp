@@ -1,4 +1,5 @@
 // Cargo invokes the built example with the real SDK and native daemon on each OS.
+import { watchdogMs } from '../../../packages/client/test/watchdog.ts';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFile, spawn } from 'node:child_process';
@@ -21,7 +22,7 @@ const run = async (args) =>
     await exec(binary, args, {
       cwd: root,
       env: process.env,
-      timeout: 60000,
+      timeout: watchdogMs(60000),
       maxBuffer: 8 * 1024 * 1024,
     })
   ).stdout;
@@ -33,7 +34,7 @@ async function start() {
   mkdirSync(join(cache, 'state'), { recursive: true });
   const events = watch(join(cache, 'state'));
   const startup = new AbortController();
-  const signal = AbortSignal.any([startup.signal, AbortSignal.timeout(60000)]);
+  const signal = AbortSignal.any([startup.signal, AbortSignal.timeout(watchdogMs(60000))]);
   daemon = spawn(binary, ['serve', '--project', docs], {
     cwd: root,
     env: process.env,
@@ -116,10 +117,10 @@ try {
       maxQueryBytes: 1024,
       maxResultBytes: 65536,
       maxHits: 10,
-      requestTimeoutMs: 30000,
-      headersTimeoutMs: 30000,
+      requestTimeoutMs: watchdogMs(30000),
+      headersTimeoutMs: watchdogMs(30000),
       headerCheckIntervalMs: 1000,
-      idleTimeoutMs: 30000,
+      idleTimeoutMs: watchdogMs(30000),
       keepAliveTimeoutMs: 1000,
       maxRequestsPerSocket: 20,
     },
@@ -132,7 +133,7 @@ try {
         searchConnections: 1,
         controlConnections: 1,
         queueLimit: 1,
-        requestTimeoutMs: 30000,
+        requestTimeoutMs: watchdogMs(30000),
       },
     },
   });

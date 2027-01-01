@@ -161,7 +161,7 @@ mod tests {
             drain_observation: Duration::from_secs(30),
         };
         let returned = run(&options, |service| {
-            let gate_deadline = Instant::now() + Duration::from_secs(30);
+            let gate_deadline = Instant::now() + crate::test_wait::watchdog_secs(30);
             // Causally reach the outer owner's waiting path before allowing
             // work to return. No resources or native completions can wake it.
             while !service.test_reaped() {
@@ -210,7 +210,7 @@ mod tests {
             // Synchronous clients cannot yield the enclosing async future to
             // drive retirement. This is only a liveness watchdog: actual owner
             // destruction, not elapsed time or cancel return, is the evidence.
-            let watchdog = Instant::now() + Duration::from_secs(30);
+            let watchdog = Instant::now() + crate::test_wait::watchdog_secs(30);
             while weak.upgrade().is_some() && Instant::now() < watchdog {
                 std::thread::sleep(Duration::from_millis(1));
             }

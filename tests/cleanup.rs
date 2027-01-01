@@ -14,8 +14,12 @@ use docsbase_memory::ipc::protocol::{
 };
 use docsbase_memory::platform::{self, BlockingStream};
 
+#[path = "support/daemon_client.rs"]
+mod daemon_client;
 #[path = "support/transport.rs"]
 mod test_transport;
+#[path = "support/wait.rs"]
+mod wait;
 
 struct Env {
     transport: test_transport::TestTransport,
@@ -67,7 +71,7 @@ impl Env {
     }
 
     fn start_daemon(&mut self) {
-        self.start_daemon_with_grace(3000);
+        self.start_daemon_with_grace(wait::watchdog_ms(3_000));
     }
 
     fn start_daemon_with_grace(&mut self, grace_ms: u64) {
@@ -78,7 +82,7 @@ impl Env {
             .expect("spawn daemon");
         self.daemon = Some(child);
         assert!(
-            wait_until(Duration::from_secs(10), || platform::exists(
+            wait::until(Duration::from_secs(10), || platform::exists(
                 &platform::daemon_endpoint(self.cache())
             )),
             "socket must appear"
@@ -86,13 +90,7 @@ impl Env {
     }
 
     fn client(&self) -> Client {
-        for _ in 0..100 {
-            if let Some(client) = Client::connect(&self.transport, self.cache()) {
-                return client;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        panic!("daemon not connectable");
+        daemon_client::wait_for_client(&self.transport, self.cache())
     }
 }
 
@@ -135,17 +133,6 @@ fn spawn_long_lived() -> std::process::Child {
             .spawn()
             .expect("spawn ping")
     }
-}
-
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if condition() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    false
 }
 
 fn status(client: &mut Client) -> Value {
@@ -262,7 +249,7 @@ fn kill9_frontend_frees_resources() {
     );
     assert_eq!(response["result"]["isError"], false, "{response}");
     assert!(
-        wait_until(Duration::from_secs(10), || {
+        wait::until(Duration::from_secs(10), || {
             status(&mut admin)["sessions"].as_u64().unwrap_or(0) >= 1
         }),
         "frontend must register a session"
@@ -314,7 +301,7 @@ fn thousand_cycles_no_fd_growth() {
         drop(client);
     }
 
-    session_count(&mut admin, Duration::from_secs(5));
+    session_count(&mut admin, wait::watchdog_secs(5));
     let after = status(&mut admin);
     let after_fds = after["fd_count"].as_u64().expect("fds");
     let after_threads = after["threads"].as_u64().expect("threads");
@@ -355,7 +342,7 @@ fn dead_session_does_not_block_shutdown() {
         "{response:?}"
     );
     assert!(
-        wait_until(Duration::from_secs(1), || {
+        wait::until(Duration::from_secs(1), || {
             status(&mut admin)["sessions"].as_u64().unwrap_or(0) >= 1
         }),
         "registration must be visible before the pid dies"
@@ -374,7 +361,7 @@ fn dead_session_does_not_block_shutdown() {
         start.elapsed()
     );
     assert!(
-        wait_until(Duration::from_secs(4), || daemon_pid(env.cache()).is_none()),
+        wait::until(Duration::from_secs(4), || daemon_pid(env.cache()).is_none()),
         "daemon must exit despite the lingering connection"
     );
     drop(raw);

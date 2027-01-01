@@ -1,5 +1,6 @@
 //! Actual daemon watcher retry/refilter boundary, controlled by the real lease result.
 use super::*;
+use crate::test_wait::watchdog_secs;
 
 #[test]
 fn watcher_directory_limit_publishes_partial_indexing_diagnostics() {
@@ -29,7 +30,7 @@ fn watcher_directory_limit_publishes_partial_indexing_diagnostics() {
         // a child would admit that file independently of the directory limit.
         let project = fixture.project.id;
         fixture.shared.watchers.deliver_test_path(project, dir);
-        let outcome = tokio::time::timeout(Duration::from_secs(10), async {
+        let outcome = tokio::time::timeout(watchdog_secs(10), async {
             loop {
                 let outcome = crate::index::outcome::read(&fixture.shared.db(), project).unwrap();
                 if let Some(outcome) = outcome
@@ -115,7 +116,7 @@ lease_retry_ms=6000
         let lease = std::thread::spawn(move || {
             lifecycle::with_writer_lease(&cache, id, || {
                 entered.send(()).unwrap();
-                proceed.recv_timeout(Duration::from_secs(15)).unwrap();
+                proceed.recv_timeout(watchdog_secs(15)).unwrap();
                 Ok(())
             })
         });
@@ -126,9 +127,9 @@ lease_retry_ms=6000
 
 Busy writer
 ").unwrap();
-        let event = tokio::time::timeout(Duration::from_secs(10), reported.recv()).await.unwrap().unwrap();
+        let event = tokio::time::timeout(watchdog_secs(10), reported.recv()).await.unwrap().unwrap();
         assert!(matches!(event, crate::watch::BatchEvent::LeaseRetry { attempt: 1 }));
-        let event = tokio::time::timeout(Duration::from_secs(10), reported.recv()).await.unwrap().unwrap();
+        let event = tokio::time::timeout(watchdog_secs(10), reported.recv()).await.unwrap().unwrap();
         assert!(matches!(event, crate::watch::BatchEvent::DroppedTransient { attempts: 0, error } if error.contains("deadline")));
         let warnings: String = fixture.shared.db().connection().query_row(
             "SELECT stats_json FROM sync_jobs WHERE project_id=?1 AND state='error' ORDER BY id DESC LIMIT 1",
@@ -161,22 +162,22 @@ fn actual_watch_lease_retry_refilters_revised_ignores_before_embedding() {
         }));
         let (entered,held)=tokio::sync::oneshot::channel();let (release,proceed)=std::sync::mpsc::channel();
         let cache=fixture.shared.cache.clone();let id=fixture.project.id;
-        let lease=std::thread::spawn(move || lifecycle::with_writer_lease(&cache,id,|| {entered.send(()).unwrap();proceed.recv_timeout(Duration::from_secs(10)).unwrap();Ok(())}));
+        let lease=std::thread::spawn(move || lifecycle::with_writer_lease(&cache,id,|| {entered.send(()).unwrap();proceed.recv_timeout(watchdog_secs(10)).unwrap();Ok(())}));
         held.await.unwrap();let release=ReleaseOnDrop(Some(release));
         assert!(fixture.shared.ensure_watcher(&fixture.project).unwrap());
         let path=fixture.project.canonical_root.join("guide.md");
         let original=std::fs::read(&path).unwrap();
         std::fs::write(&path,"# Ignored\n\nignoredbatchwidget\n").unwrap();
-        tokio::time::timeout(Duration::from_secs(10),retried).await.unwrap().unwrap();
+        tokio::time::timeout(watchdog_secs(10),retried).await.unwrap().unwrap();
         std::fs::write(fixture.project.canonical_root.join(".docsbase.toml"),"ignores=['guide.md']\n").unwrap();
         fixture.shared.open_project_config_with(&fixture.project,|_|Ok(HybridStages{embedder:Some(provider.clone()),..HybridStages::default()})).unwrap();
         let keep=fixture.project.canonical_root.join("keep.md");let body="# Keep\n\nkeepbatchwidget\n";std::fs::write(&keep,body).unwrap();
         drop(release);lease.join().unwrap().unwrap();
-        tokio::time::timeout(Duration::from_secs(10),provider.entered.acquire()).await.unwrap().unwrap().forget();
+        tokio::time::timeout(watchdog_secs(10),provider.entered.acquire()).await.unwrap().unwrap().forget();
         let first=provider.batches.lock().unwrap()[0].clone();
         provider.release.add_permits(32);
         let hash=blake3::hash(body.as_bytes()).to_hex().to_string();
-        tokio::time::timeout(Duration::from_secs(10),async {loop {
+        tokio::time::timeout(watchdog_secs(10),async {loop {
             let current:Option<String>=fixture.shared.db().connection().query_row("SELECT content_hash FROM docs WHERE project_id=?1 AND rel_path='keep.md'",[id],|row|row.get(0)).ok();
             if current.as_deref()==Some(hash.as_str()) && lifecycle::with_writer_lease(&fixture.shared.cache,id,||Ok(())).is_ok(){break;}
             tokio::task::yield_now().await;
@@ -212,7 +213,7 @@ fn full_payload_budget_refuses_before_the_actual_pending_path_copy() {
         let index=std::fs::read(lifecycle::index_dir(&fixture.shared.cache,fixture.project.id).join("meta.json")).unwrap();
         assert!(fixture.shared.ensure_watcher(&fixture.project).unwrap());
         std::fs::write(fixture.project.canonical_root.join("guide.md"),"# Budget\n\nnewpendingwidget\n").unwrap();
-        tokio::time::timeout(Duration::from_secs(10),finished).await.unwrap().unwrap();
+        tokio::time::timeout(watchdog_secs(10),finished).await.unwrap().unwrap();
         let after:(String,i64,Option<String>,i64)=fixture.shared.db().connection().query_row("SELECT status,index_attempt,index_outcome_json,index_generation FROM projects WHERE id=?1",[fixture.project.id],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))).unwrap();
         let entered_count=copies.load(Ordering::SeqCst);
         drop(holds);
@@ -256,7 +257,7 @@ fn cancelled_actual_watch_codec_keeps_shared_charge_until_finish_or_unwind() {
             let (entered,started)=tokio::sync::oneshot::channel();let entered=Mutex::new(Some(entered));
             let (release,proceed)=std::sync::mpsc::channel();let proceed=Mutex::new(proceed);
             execution.observe_cpu(Arc::new(move || {
-                if let Some(entered)=entered.lock().unwrap().take() {entered.send(()).unwrap();proceed.lock().unwrap().recv_timeout(Duration::from_secs(10)).unwrap();assert!(!unwind,"controlled actual watcher codec unwind");}
+                if let Some(entered)=entered.lock().unwrap().take() {entered.send(()).unwrap();proceed.lock().unwrap().recv_timeout(watchdog_secs(10)).unwrap();assert!(!unwind,"controlled actual watcher codec unwind");}
             }));
             let client=Arc::new(crate::hybrid::openrouter::OpenRouterClient::with_execution(crate::hybrid::openrouter::BASE_URL,"fixture-secret",Arc::new(execution)).unwrap());
             let stages=Arc::new(HybridStages{embedder:Some(Arc::new(crate::hybrid::openrouter::OpenRouterEmbedder::with_client(crate::hybrid::EmbeddingCfg{model:"fixture".into(),dimensions:3,..crate::hybrid::EmbeddingCfg::default()},client))),..HybridStages::default()});
@@ -266,12 +267,12 @@ fn cancelled_actual_watch_codec_keeps_shared_charge_until_finish_or_unwind() {
             fixture.shared.watchers.observe_pending_copy(Arc::new(move |account|{*observed.lock().unwrap()=Some(Arc::downgrade(account));}));
             assert!(fixture.shared.ensure_watcher(&fixture.project).unwrap());
             std::fs::write(fixture.project.canonical_root.join("guide.md"),"# Watch codec\n\nactually retained encoding inputs\n").unwrap();
-            tokio::time::timeout(Duration::from_secs(10),started).await.unwrap().unwrap();
+            tokio::time::timeout(watchdog_secs(10),started).await.unwrap().unwrap();
             let settings=fixture.shared.payload_budget.settings();let cap=settings.max_request_payload_bytes;
             let mut holds=Vec::new();let mut left=settings.max_retained_payload_bytes-cap;
             while left>0 {let bytes=left.min(cap);holds.push(fixture.shared.payload_budget.reserve(bytes).unwrap());left-=bytes;}
             fixture.shared.watchers.stop_project(fixture.project.id);
-            tokio::time::timeout(Duration::from_secs(10),async {while !fixture.shared.watchers.consumer_finished(fixture.project.id) {tokio::task::yield_now().await;}}).await.unwrap();
+            tokio::time::timeout(watchdog_secs(10),async {while !fixture.shared.watchers.consumer_finished(fixture.project.id) {tokio::task::yield_now().await;}}).await.unwrap();
             let retained=fixture.shared.payload_budget.reserve(cap).is_err();
             let guard_alive=input.lock().unwrap().as_ref().unwrap().upgrade().is_some();
             let writer_refused=lifecycle::with_writer_lease(&fixture.shared.cache,fixture.project.id,||Ok(())).is_err();
@@ -402,12 +403,12 @@ fn multiple_watch_projects_and_explicit_sync_share_bounded_jobs_and_provider_lan
             )
             .unwrap();
         }
-        tokio::time::timeout(Duration::from_secs(10), wire.entered.acquire())
+        tokio::time::timeout(watchdog_secs(10), wire.entered.acquire())
             .await
             .unwrap()
             .unwrap()
             .forget();
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(watchdog_secs(10), async {
             while fixture.shared.remote.snapshot().pending != 1 {
                 tokio::task::yield_now().await;
             }
@@ -419,7 +420,7 @@ fn multiple_watch_projects_and_explicit_sync_share_bounded_jobs_and_provider_lan
         let sync = tokio::spawn(async move {
             call_tool(&shared, None, "sync_start", json!({"project_id":id})).await
         });
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(watchdog_secs(10), async {
             while service.pending_available() != 0 {
                 tokio::task::yield_now().await;
             }
@@ -483,25 +484,25 @@ async fn finish_queued_sync(
     sync: tokio::task::JoinHandle<Result<Value>>,
 ) {
     wire.release.add_permits(1);
-    tokio::time::timeout(Duration::from_secs(10), wire.entered.acquire())
+    tokio::time::timeout(watchdog_secs(10), wire.entered.acquire())
         .await
         .unwrap()
         .unwrap()
         .forget();
-    let accepted = tokio::time::timeout(Duration::from_secs(10), sync)
+    let accepted = tokio::time::timeout(watchdog_secs(10), sync)
         .await
         .unwrap()
         .unwrap()
         .unwrap();
     let job = accepted["job_id"].as_i64().unwrap();
     wire.release.add_permits(1);
-    tokio::time::timeout(Duration::from_secs(10), wire.entered.acquire())
+    tokio::time::timeout(watchdog_secs(10), wire.entered.acquire())
         .await
         .unwrap()
         .unwrap()
         .forget();
     wire.release.add_permits(8);
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(watchdog_secs(10), async {
         loop {
             let state = call_tool(&fixture.shared, None, "sync_status", json!({"job_id":job}))
                 .await
@@ -532,7 +533,7 @@ fn assert_no_watch_sync_rows(fixture: &search_phase_tests::Fixture, id: i64) {
 
 #[test]
 fn actual_watch_reload_while_remote_is_held_retries_the_original_raw_batch() {
-    const PHASE_WATCHDOG: Duration = Duration::from_mins(1);
+    let phase_watchdog = watchdog_secs(60);
 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -555,15 +556,15 @@ fn actual_watch_reload_while_remote_is_held_retries_the_original_raw_batch() {
         let path = fixture.project.canonical_root.join("guide.md");
         std::fs::write(&path, body).unwrap();
         fixture.shared.watchers.deliver_test_path(fixture.project.id, path);
-        tokio::time::timeout(PHASE_WATCHDOG,provider.entered.acquire()).await.unwrap().unwrap().forget();
+        tokio::time::timeout(phase_watchdog,provider.entered.acquire()).await.unwrap().unwrap().forget();
         std::fs::write(fixture.project.canonical_root.join(".docsbase.toml"),"config_version=2\nignores=['unrelated/**']\n[watch]\ntransient_retries=0\n").unwrap();
         fixture.shared.open_project_config_with(&fixture.project,|_|Ok(HybridStages{embedder:Some(provider.clone()),..HybridStages::default()})).unwrap();
         provider.release.add_permits(1);
-        let retried=tokio::time::timeout(PHASE_WATCHDOG,provider.entered.acquire()).await.is_ok_and(|entered| {entered.unwrap().forget();true});
+        let retried=tokio::time::timeout(phase_watchdog,provider.entered.acquire()).await.is_ok_and(|entered| {entered.unwrap().forget();true});
         provider.release.add_permits(16);
         if retried {
             let expected=blake3::hash(body.as_bytes()).to_hex().to_string();
-            tokio::time::timeout(PHASE_WATCHDOG,async {loop {
+            tokio::time::timeout(phase_watchdog,async {loop {
                 let current:Option<String>=fixture.shared.db().connection().query_row("SELECT content_hash FROM docs WHERE project_id=?1 AND rel_path='guide.md'",[fixture.project.id],|row|row.get(0)).ok();
                 if current.as_deref()==Some(expected.as_str()) && lifecycle::with_writer_lease(&fixture.shared.cache,fixture.project.id,||Ok(())).is_ok(){break;}
                 tokio::task::yield_now().await;

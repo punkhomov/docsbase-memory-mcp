@@ -1,4 +1,7 @@
 //! Actual persisted registry observation, without operational Db reader effects.
+#[path = "support/wait.rs"]
+mod wait;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -293,9 +296,7 @@ fn separate_process_writer_is_unavailable_without_touching_committed_wal() {
         assert!(ready, "writer exited before readiness");
     });
     // Watchdog only; readiness comes from the child, never from elapsed time.
-    receive
-        .recv_timeout(std::time::Duration::from_secs(30))
-        .unwrap();
+    receive.recv_timeout(wait::watchdog_secs(30)).unwrap();
     assert!(matches!(
         observe(cache.path(), limits()).state,
         RegistryState::Unavailable(_)

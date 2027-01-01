@@ -17,8 +17,12 @@ use docsbase_memory::store::DB_FILE;
 use docsbase_memory::store::MAX_SYNC_JOBS;
 use tempfile::TempDir;
 
+#[path = "support/daemon_client.rs"]
+mod daemon_client;
 #[path = "support/transport.rs"]
 mod test_transport;
+#[path = "support/wait.rs"]
+mod wait;
 
 struct Env {
     transport: test_transport::TestTransport,
@@ -46,14 +50,14 @@ fn owner_connection_limit_is_enforced_by_the_accept_loop() {
     let _child = ChildGuard(
         env.cli()
             .env("DOCSBASE_CONFIG_DIR", config.path())
-            .args(["serve", "--grace-ms", "60000"])
+            .args(["serve", "--grace-ms", &wait::grace_ms_arg(60_000)])
             .spawn()
             .unwrap(),
     );
-    assert!(wait_until(Duration::from_secs(10), || env.endpoint_up()));
-    let mut held = Client::connect(&env.transport, env.cache()).unwrap();
+    assert!(wait::until(Duration::from_secs(10), || env.endpoint_up()));
+    let mut held = daemon_client::connect(&env.transport, env.cache()).unwrap();
     held.handshake_registry().unwrap();
-    let mut extra = Client::connect(&env.transport, env.cache()).unwrap();
+    let mut extra = daemon_client::connect(&env.transport, env.cache()).unwrap();
     assert!(
         extra.handshake_registry().is_err(),
         "the second connection must be shed by owner max_connections=1"
@@ -125,17 +129,6 @@ fn pid_alive(pid: u32) -> bool {
     docsbase_memory::platform::process::process_alive(pid)
 }
 
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if condition() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-    false
-}
-
 #[test]
 fn first_start_creates_daemon() {
     let env = Env::new();
@@ -194,7 +187,7 @@ fn launcher_start_timeout_comes_from_global_config() {
         .args(["--exact", "launcher_start_timeout_comes_from_global_config"])
         .env(CHILD, cache.path())
         .env("DOCSBASE_CONFIG_DIR", config.path())
-        .timeout(Duration::from_secs(5))
+        .timeout(wait::watchdog_secs(5))
         .assert()
         .success();
 }
@@ -250,7 +243,7 @@ fn launcher_stop_timeout_bounds_an_unanswered_native_exchange() {
     let result = stop
         .env("DOCSBASE_CONFIG_DIR", config.path())
         .args(["daemon", "stop"])
-        .timeout(Duration::from_secs(5))
+        .timeout(wait::watchdog_secs(5))
         .assert()
         .failure();
     let stderr = String::from_utf8_lossy(&result.get_output().stderr);
@@ -275,7 +268,7 @@ fn launcher_no_listener_timeout_can_finish_before_stop_deadline() {
         let result = stop
             .env("DOCSBASE_CONFIG_DIR", config.path())
             .args(["daemon", "stop"])
-            .timeout(Duration::from_secs(5))
+            .timeout(wait::watchdog_secs(5))
             .assert();
         if success {
             result.success();
@@ -326,7 +319,7 @@ fn stop_command_terminates() {
         .expect("run stop");
 
     assert!(!env.endpoint_up(), "endpoint removed");
-    assert!(wait_until(Duration::from_secs(2), || !pid_alive(pid)));
+    assert!(wait::until(Duration::from_secs(2), || !pid_alive(pid)));
 }
 
 #[test]
@@ -361,7 +354,7 @@ fn grace_shutdown_after_last_session() {
         .expect("spawn serve");
 
     assert!(
-        wait_until(Duration::from_secs(10), || env.endpoint_up()),
+        wait::until(Duration::from_secs(10), || env.endpoint_up()),
         "socket must appear"
     );
 
@@ -372,7 +365,7 @@ fn grace_shutdown_after_last_session() {
     drop(session);
 
     assert!(
-        wait_until(Duration::from_secs(5), || !env.endpoint_up()),
+        wait::until(Duration::from_secs(5), || !env.endpoint_up()),
         "daemon must exit after grace"
     );
     let status = child.wait().expect("wait child");
@@ -387,18 +380,23 @@ fn connection_flood_is_refused_and_daemon_survives() {
     // must stay up for the whole test.
     let mut child = env
         .cli()
-        .args(["serve", "--detached", "--grace-ms", "60000"])
+        .args([
+            "serve",
+            "--detached",
+            "--grace-ms",
+            &wait::grace_ms_arg(60_000),
+        ])
         .spawn()
         .expect("spawn serve");
     assert!(
-        wait_until(Duration::from_secs(10), || env.endpoint_up()),
+        wait::until(Duration::from_secs(10), || env.endpoint_up()),
         "socket must appear"
     );
 
     let mut held = Vec::new();
     for _ in 0..MAX_CONNECTIONS {
         held.push(
-            env.connect_until(Instant::now() + Duration::from_secs(10))
+            env.connect_until(Instant::now() + wait::watchdog_secs(10))
                 .expect("connect within cap"),
         );
     }
@@ -406,11 +404,11 @@ fn connection_flood_is_refused_and_daemon_survives() {
     // until the daemon is actually at capacity instead of trusting a fixed
     // sleep (CI timing flake). Each accepted probe is dropped before the next
     // iteration, so a probe cannot hold a slot itself.
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + wait::watchdog_secs(10);
     loop {
         let extra = env.connect_until(deadline).expect("connect handshake");
         extra
-            .set_read_timeout(Some(Duration::from_secs(2)))
+            .set_read_timeout(Some(wait::watchdog_secs(2)))
             .expect("timeout");
         let mut extra = extra;
         let hello = encode(&Request::Hello {
@@ -442,8 +440,8 @@ fn connection_flood_is_refused_and_daemon_survives() {
     drop(held.pop());
     let mut admitted = None;
     assert!(
-        wait_until(Duration::from_secs(5), || {
-            let Some(mut client) = Client::connect(&env.transport, env.cache()) else {
+        wait::until(Duration::from_secs(5), || {
+            let Some(mut client) = daemon_client::connect(&env.transport, env.cache()) else {
                 return false;
             };
             if client.handshake_registry().is_err() {
@@ -505,12 +503,17 @@ fn assert_sync_history(config_version: Option<u8>, keep: usize, job_count: usize
     assert!(indexed.status.success(), "{config_version:?}: {indexed:?}");
     let mut daemon = ChildGuard(
         command()
-            .args(["serve", "--detached", "--grace-ms", "10000"])
+            .args([
+                "serve",
+                "--detached",
+                "--grace-ms",
+                &wait::grace_ms_arg(10_000),
+            ])
             .spawn()
             .unwrap(),
     );
-    assert!(wait_until(Duration::from_secs(10), || env.endpoint_up()));
-    let mut client = Client::connect(&env.transport, env.cache()).unwrap();
+    assert!(wait::until(Duration::from_secs(10), || env.endpoint_up()));
+    let mut client = daemon_client::connect(&env.transport, env.cache()).unwrap();
     client.handshake(project.path()).unwrap();
     let db = rusqlite::Connection::open_with_flags(
         env.cache().join(DB_FILE),
@@ -552,7 +555,7 @@ fn assert_sync_history(config_version: Option<u8>, keep: usize, job_count: usize
 fn complete_next_sync(client: &mut Client, previous: Option<i64>) -> i64 {
     let mut id = None;
     assert!(
-        wait_until(Duration::from_secs(5), || {
+        wait::until(Duration::from_secs(5), || {
             let reply = match client.call_tool("sync_start", serde_json::json!({})) {
                 Ok(reply) => reply,
                 Err(Error::Admission { message })
@@ -576,7 +579,7 @@ fn complete_next_sync(client: &mut Client, previous: Option<i64>) -> i64 {
     );
     let id = id.unwrap();
     assert!(
-        wait_until(Duration::from_secs(5), || {
+        wait::until(Duration::from_secs(5), || {
             let reply = client
                 .call_tool("sync_status", serde_json::json!({"job_id": id}))
                 .expect("sync_status");
@@ -656,7 +659,7 @@ fn stop_escalates_with_sigterm_when_wedged() {
         .expect("call");
     std::thread::sleep(Duration::from_millis(700));
 
-    let mut stopper = Client::connect(&env.transport, env.cache()).expect("stopper");
+    let mut stopper = daemon_client::connect(&env.transport, env.cache()).expect("stopper");
     stopper.handshake_registry().expect("hello");
     let stop = std::thread::spawn(move || {
         let _ = stopper.call(Request::StopDaemon);
@@ -676,7 +679,7 @@ fn stop_escalates_with_sigterm_when_wedged() {
     let _ = Command::new("kill")
         .args(["-TERM", &pid.to_string()])
         .status();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + wait::watchdog_secs(5);
     let mut dead = false;
     while Instant::now() < deadline {
         if !process_alive(pid) {

@@ -1,3 +1,4 @@
+import { watchdogMs } from '../../../packages/client/test/watchdog.ts';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -16,7 +17,7 @@ function deferred<T = void>() {
   });
   return { promise, resolve };
 }
-function input() {
+function input(requestTimeoutMs = watchdogMs(10000)) {
   return {
     http: {
       host: '127.0.0.1',
@@ -32,10 +33,10 @@ function input() {
       maxQueryBytes: 128,
       maxResultBytes: 4096,
       maxHits: 10,
-      requestTimeoutMs: 10000,
-      headersTimeoutMs: 10000,
+      requestTimeoutMs,
+      headersTimeoutMs: requestTimeoutMs,
       headerCheckIntervalMs: 1000,
-      idleTimeoutMs: 10000,
+      idleTimeoutMs: watchdogMs(10000),
       keepAliveTimeoutMs: 1000,
       maxRequestsPerSocket: 20,
     },
@@ -51,7 +52,7 @@ function input() {
         searchConnections: 1,
         controlConnections: 1,
         queueLimit: 0,
-        requestTimeoutMs: 10000,
+        requestTimeoutMs,
       },
     },
   };
@@ -96,7 +97,7 @@ function request(port: number, query = 'replacement', path = '/search', marker =
 }
 for (const route of ['/search', '/ready']) {
   test(`HTTP deadline during active official SDK ${route} is 504 without replay`, {
-    timeout: 60000,
+    timeout: watchdogMs(60000),
   }, async (t) => {
     let now = 0;
     let calls = 0;
@@ -119,7 +120,7 @@ for (const route of ['/search', '/ready']) {
         arrived.resolve();
       }
     });
-    const settings = input();
+    const settings = input(10000);
     settings.client.endpoint = endpoint;
     const { port } = await listen(t, undefined, settings);
     const pending = request(port, 'deadline', route);
@@ -137,7 +138,7 @@ function frame(query: string, marker: string) {
   const body = JSON.stringify({ query });
   return `POST /search HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nX-Case: ${marker}\r\n\r\n${body}`;
 }
-async function pipeline(t: TestContext, failure: boolean) {
+async function pipeline(t: TestContext, failure: boolean, settings = input()) {
   const release = deferred<[]>();
   const ended = deferred<http.ServerResponse>();
   const consumed = deferred();
@@ -166,7 +167,7 @@ async function pipeline(t: TestContext, failure: boolean) {
     },
     close() {},
   };
-  const { port, service } = await listen(t, api);
+  const { port, service } = await listen(t, api, settings);
   service.server.on('request', (req) => {
     if (req.headers['x-case'] === 'queued') req.once('close', () => consumed.resolve());
   });
@@ -183,7 +184,7 @@ async function pipeline(t: TestContext, failure: boolean) {
 }
 
 test('pipelined completed POST close after end cancels queued response and promptly frees its lane', {
-  timeout: 60000,
+  timeout: watchdogMs(60000),
 }, async (t) => {
   const state = await pipeline(t, false);
   try {
@@ -200,7 +201,7 @@ test('pipelined completed POST close after end cancels queued response and promp
 });
 for (const terminal of ['finish', 'close']) {
   test(`buffered failed response retains admission until actual ${terminal}`, {
-    timeout: 60000,
+    timeout: watchdogMs(60000),
   }, async (t) => {
     const state = await pipeline(t, true);
     try {
@@ -224,7 +225,7 @@ for (const terminal of ['finish', 'close']) {
 }
 
 test('end callback write error destroys failed delivery rather than counting success', {
-  timeout: 60000,
+  timeout: watchdogMs(60000),
 }, async (t) => {
   const completed = deferred<http.ServerResponse>();
   const original = http.ServerResponse.prototype.end;
@@ -257,12 +258,12 @@ test('end callback write error destroys failed delivery rather than counting suc
 });
 
 test('buffered error delivery cannot outlive the original deadline or gain a flush grace', {
-  timeout: 60000,
+  timeout: watchdogMs(60000),
 }, async (t) => {
   let now = 0;
   t.mock.method(performance, 'now', () => now);
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const state = await pipeline(t, true);
+  const state = await pipeline(t, true, input(10000));
   try {
     now = 10000;
     t.mock.timers.tick(10000);

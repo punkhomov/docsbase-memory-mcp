@@ -1,3 +1,4 @@
+import { watchdogMs } from './watchdog.ts';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
@@ -41,15 +42,16 @@ const parked = <T>(promise: Promise<T>): Promise<T> => {
   void promise.catch(() => {});
   return promise;
 };
+const clockSettings = {
+  searchConnections: 1,
+  controlConnections: 1,
+  queueLimit: 1,
+  requestTimeoutMs: 10000,
+};
 async function clientPeer(
   t: TestContext,
   handle: (request: Record<string, any>, socket: Socket) => void,
-  settings = {
-    searchConnections: 1,
-    controlConnections: 1,
-    queueLimit: 1,
-    requestTimeoutMs: 10000,
-  },
+  settings = { ...clockSettings, requestTimeoutMs: watchdogMs(10000) },
 ) {
   const endpoint = await peer(t, (request, socket) => {
     if (request.method === 'Hello') socket.write(line(hello));
@@ -62,7 +64,7 @@ async function clientPeer(
 }
 
 test('bounded FIFO search admission and independent project-only status', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const arrived = deferred<Socket>();
   const seen: string[] = [];
@@ -92,7 +94,7 @@ test('bounded FIFO search admission and independent project-only status', {
 });
 
 test('cancelled queued waiter frees capacity and is never dispatched', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const arrived = deferred<Socket>();
   const seen: string[] = [];
@@ -114,7 +116,7 @@ test('cancelled queued waiter frees capacity and is never dispatched', {
 });
 
 test('active abort closes interrupted connection, next call handshakes again', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const arrived = deferred();
   let hellos = 0;
@@ -143,7 +145,7 @@ test('active abort closes interrupted connection, next call handshakes again', {
 });
 
 test('transport failure never replays a dispatched search; later call reconnects', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let searches = 0,
     hellos = 0;
@@ -169,7 +171,7 @@ test('transport failure never replays a dispatched search; later call reconnects
 });
 
 test('daemon errors preserve code/instruction and keep valid channel reusable', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let count = 0;
   const client = await clientPeer(t, (_request, socket) => {
@@ -195,7 +197,7 @@ test('daemon errors preserve code/instruction and keep valid channel reusable', 
 });
 
 test('options are snapshotted before queueing and omitted defaults stay absent', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const arrived = deferred<Socket>();
   const args: unknown[] = [];
@@ -219,7 +221,7 @@ test('options are snapshotted before queueing and omitted defaults stay absent',
 });
 
 test('literal negotiation and option validation happen before Search dispatch', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const methods: string[] = [];
   const endpoint = await peer(t, (request, socket) => {
@@ -251,15 +253,19 @@ test('literal negotiation and option validation happen before Search dispatch', 
 });
 
 test('preprocessing consumes original deadline before any socket admission', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let now = 0,
     calls = 0;
   t.mock.method(performance, 'now', () => now);
-  const client = await clientPeer(t, (_request, socket) => {
-    calls++;
-    socket.write(line(result));
-  });
+  const client = await clientPeer(
+    t,
+    (_request, socket) => {
+      calls++;
+      socket.write(line(result));
+    },
+    clockSettings,
+  );
   await assert.rejects(
     client.search('x', {
       get limit() {
@@ -283,7 +289,7 @@ test('preprocessing consumes original deadline before any socket admission', {
 });
 
 test('search context includes preprocessing and Hello/bind under one budget', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let now = 0;
   let context: unknown;
@@ -300,7 +306,7 @@ test('search context includes preprocessing and Hello/bind under one budget', {
       socket.write(line(result));
     }
   });
-  const client = new DocsbaseClient(options(endpoint));
+  const client = new DocsbaseClient(options(endpoint, 10000));
   t.after(() => client.close());
   await client.search('x', {
     get limit() {
@@ -313,7 +319,7 @@ test('search context includes preprocessing and Hello/bind under one budget', {
 
 for (const method of ['Search', 'CallTool'] as const) {
   test(`${method} final serialization cannot write after the original deadline`, {
-    timeout: 10000,
+    timeout: watchdogMs(10000),
   }, async (t) => {
     let now = 100,
       serializations = 0;
@@ -341,7 +347,7 @@ for (const method of ['Search', 'CallTool'] as const) {
         line(request.method === 'Hello' ? hello : request.method === 'BindReadOnly' ? ok : result),
       );
     });
-    const client = new DocsbaseClient(options(endpoint));
+    const client = new DocsbaseClient(options(endpoint, 10000));
     t.after(() => client.close());
     await assert.rejects(method === 'Search' ? client.search('x') : client.status(), {
       kind: 'deadline',
@@ -352,7 +358,7 @@ for (const method of ['Search', 'CallTool'] as const) {
   });
 
   test(`${method} Hello decoding cannot bind after the original deadline`, {
-    timeout: 10000,
+    timeout: watchdogMs(10000),
   }, async (t) => {
     let now = 100,
       decodes = 0;
@@ -374,7 +380,7 @@ for (const method of ['Search', 'CallTool'] as const) {
       if (request.method === 'Hello') socket.once('close', () => closed.resolve());
       socket.write(line(request.method === 'Hello' ? hello : ok));
     });
-    const client = new DocsbaseClient(options(endpoint));
+    const client = new DocsbaseClient(options(endpoint, 10000));
     t.after(() => client.close());
     await assert.rejects(method === 'Search' ? client.search('x') : client.status(), {
       kind: 'deadline',
@@ -386,7 +392,7 @@ for (const method of ['Search', 'CallTool'] as const) {
 }
 
 test('deadline interrupts pending Hello instead of starting a fresh exchange budget', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let now = 0;
   const arrived = deferred();
@@ -397,7 +403,7 @@ test('deadline interrupts pending Hello instead of starting a fresh exchange bud
     methods.push(request.method);
     arrived.resolve();
   });
-  const client = new DocsbaseClient(options(endpoint));
+  const client = new DocsbaseClient(options(endpoint, 10000));
   t.after(() => client.close());
   const pending = parked(client.search('x'));
   await arrived.promise;
@@ -408,17 +414,21 @@ test('deadline interrupts pending Hello instead of starting a fresh exchange bud
 });
 
 test('queued expiry never dispatches work and cleans up active/pending operations', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let now = 0,
     searches = 0;
   const arrived = deferred();
   t.mock.method(performance, 'now', () => now);
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const client = await clientPeer(t, () => {
-    searches++;
-    arrived.resolve();
-  });
+  const client = await clientPeer(
+    t,
+    () => {
+      searches++;
+      arrived.resolve();
+    },
+    clockSettings,
+  );
   const first = parked(client.search('held'));
   await arrived.promise;
   const second = parked(client.search('queued'));
@@ -430,7 +440,7 @@ test('queued expiry never dispatches work and cleans up active/pending operation
 });
 
 test('close rejects active, pending and future calls, without stopping daemon', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const arrived = deferred();
   const methods: string[] = [];
@@ -451,7 +461,7 @@ test('close rejects active, pending and future calls, without stopping daemon', 
 });
 
 test('configured parallel slots run together and preserve FIFO past cancelled waiter', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const arrived = deferred();
   const sockets: Socket[] = [];
@@ -465,7 +475,12 @@ test('configured parallel slots run together and preserve FIFO past cancelled wa
         if (seen.length === 2) arrived.resolve();
       } else socket.write(line(result));
     },
-    { searchConnections: 2, controlConnections: 1, queueLimit: 2, requestTimeoutMs: 10000 },
+    {
+      searchConnections: 2,
+      controlConnections: 1,
+      queueLimit: 2,
+      requestTimeoutMs: watchdogMs(10000),
+    },
   );
   const a = parked(client.search('a')),
     b = parked(client.search('b'));
@@ -486,14 +501,14 @@ test('configured parallel slots run together and preserve FIFO past cancelled wa
 });
 
 test('zero pending policy rejects immediately while pre-aborted calls do no preparation', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const arrived = deferred();
   const client = await clientPeer(t, () => arrived.resolve(), {
     searchConnections: 1,
     controlConnections: 1,
     queueLimit: 0,
-    requestTimeoutMs: 10000,
+    requestTimeoutMs: watchdogMs(10000),
   });
   const cancellation = new AbortController();
   cancellation.abort();
@@ -520,7 +535,7 @@ test('zero pending policy rejects immediately while pre-aborted calls do no prep
 });
 
 test('malformed search payload poisons channel and stale idle channels are not reused', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let hellos = 0,
     queries = 0;
@@ -542,20 +557,24 @@ test('malformed search payload poisons channel and stale idle channels are not r
 });
 
 test('queued context accounts only actual FIFO wait without resetting original deadline', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let now = 0;
   t.mock.method(performance, 'now', () => now);
   const held = deferred<Socket>();
   let secondContext: unknown;
   let searches = 0;
-  const client = await clientPeer(t, (request, socket) => {
-    if (++searches === 1) held.resolve(socket);
-    else {
-      secondContext = request.params.context;
-      socket.write(line(result));
-    }
-  });
+  const client = await clientPeer(
+    t,
+    (request, socket) => {
+      if (++searches === 1) held.resolve(socket);
+      else {
+        secondContext = request.params.context;
+        socket.write(line(result));
+      }
+    },
+    clockSettings,
+  );
   const first = parked(client.search('held'));
   const socket = await held.promise;
   now = 20;
@@ -567,7 +586,7 @@ test('queued context accounts only actual FIFO wait without resetting original d
 });
 
 test('plain owned tags cannot invoke user toJSON or retain a changed queued payload', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let serializations = 0,
     captured: unknown;
@@ -592,7 +611,7 @@ const noBudgetIoEndpoint =
 for (const method of ['search', 'status', 'serverStatus'] as const) {
   test(`${method} rejects a spent caller budget before admission or preprocessing`, async (t) => {
     t.mock.method(performance, 'now', () => 500);
-    const client = new DocsbaseClient(options(noBudgetIoEndpoint));
+    const client = new DocsbaseClient(options(noBudgetIoEndpoint, 10000));
     t.after(() => client.close());
     const call = { budget: { startedAtMs: 0, deadlineAtMs: 400 } };
     let prepared = false;
@@ -617,11 +636,15 @@ for (const method of ['search', 'status', 'serverStatus'] as const) {
 test('caller start charges upstream time and can only narrow the SDK deadline', async (t) => {
   let now = 500;
   t.mock.method(performance, 'now', () => now);
-  const client = await clientPeer(t, (request, socket) => {
-    assert.equal(request.params.context.elapsed_ms, 800);
-    assert.equal(request.params.context.remaining_ms, 9200);
-    socket.write(line(result));
-  });
+  const client = await clientPeer(
+    t,
+    (request, socket) => {
+      assert.equal(request.params.context.elapsed_ms, 800);
+      assert.equal(request.params.context.remaining_ms, 9200);
+      socket.write(line(result));
+    },
+    clockSettings,
+  );
   const budget = { startedAtMs: 0, deadlineAtMs: 50000 };
   await client.search(
     'x',
@@ -640,7 +663,7 @@ test('caller start charges upstream time and can only narrow the SDK deadline', 
 test('synchronous preparation cannot refresh a caller deadline', async (t) => {
   let now = 100;
   t.mock.method(performance, 'now', () => now);
-  const client = new DocsbaseClient(options(noBudgetIoEndpoint));
+  const client = new DocsbaseClient(options(noBudgetIoEndpoint, 10000));
   t.after(() => client.close());
   await assert.rejects(
     client.search(
@@ -659,7 +682,7 @@ test('synchronous preparation cannot refresh a caller deadline', async (t) => {
 
 test('caller budget shape and finite monotonic clock values are validated before I/O', async (t) => {
   t.mock.method(performance, 'now', () => 500);
-  const client = new DocsbaseClient(options(noBudgetIoEndpoint));
+  const client = new DocsbaseClient(options(noBudgetIoEndpoint, 10000));
   t.after(() => client.close());
   for (const budget of [
     null,

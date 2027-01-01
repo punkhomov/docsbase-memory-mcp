@@ -7,6 +7,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from ci_watchdog import watchdog_seconds
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -31,7 +33,7 @@ def main():
                 env=environment,
                 capture_output=True,
                 text=True,
-                timeout=30,
+                timeout=watchdog_seconds(30),
                 check=False,
             )
 
