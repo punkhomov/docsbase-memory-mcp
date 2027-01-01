@@ -2801,7 +2801,7 @@ fn async_incremental_subset_noop_and_recreated_full_recovery_preserve_lexical_co
             let context = lexical_context(&fixture, input);
             let operation = crate::search::operation::SearchOperation::with_timeout(
                 Instant::now(),
-                Duration::from_secs(60),
+                watchdog_secs(60),
                 crate::hybrid::work::Cancellation::new(),
             )
             .unwrap();
@@ -3008,7 +3008,7 @@ fn captured_ttl_and_exact_ann_handoff_isolate_later_job_from_old_worker_cleanup(
         let second=tokio::spawn(async move {call_tool(&shared,Some(session),"index_project",json!({})).await});
         tokio::time::timeout(watchdog_secs(5),provider.entered.acquire()).await.unwrap().unwrap().forget();
         assert_eq!(pins().iter().map(|row|row.0).collect::<Vec<_>>(),vec![-2,-1]);
-        let join=fixture.shared.dense.snapshot();let call=crate::search::operation::SearchOperation::with_timeout(Instant::now(),Duration::from_secs(60),crate::hybrid::work::Cancellation::new()).unwrap();
+        let join=fixture.shared.dense.snapshot();let call=crate::search::operation::SearchOperation::with_timeout(Instant::now(),watchdog_secs(60),crate::hybrid::work::Cancellation::new()).unwrap();
         let permit=fixture.shared.workers.background(&call).await.unwrap();
         request::spawn(Some(permit),Some(fixture.shared.activity.track()),move || {build.open();join.join_job_builds_for_test()}).await.unwrap().unwrap();
         assert_eq!(pins().iter().map(|row|row.0).collect::<Vec<_>>(),vec![-2],"old ANN cleanup must release only the exact moved authority");
@@ -3036,7 +3036,7 @@ fn lexical_full_embeds_changed_documents_without_backfilling_unchanged_offline_c
         let fixture=batch_fixture(&provider,service.clone());
         std::fs::write(fixture.project.canonical_root.join("new.md"),"# New changed document\n\nnew input only\n").unwrap();
         let context=lexical_context(&fixture,crate::index::async_job::JobInput::Full);
-        let operation=crate::search::operation::SearchOperation::with_timeout(Instant::now(),Duration::from_secs(60),crate::hybrid::work::Cancellation::new()).unwrap();
+        let operation=crate::search::operation::SearchOperation::with_timeout(Instant::now(),watchdog_secs(60),crate::hybrid::work::Cancellation::new()).unwrap();
         let result=crate::index::async_job::run(&service,&fixture.shared.workers,fixture.shared.activity.track(),operation,&fixture.shared.payload_budget,context).await.unwrap();
         assert_eq!(result["docs"],1);
         let batches=provider.batches.lock().unwrap();

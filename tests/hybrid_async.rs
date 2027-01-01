@@ -342,6 +342,7 @@ async fn response_cap_checks_actual_body_before_retaining_excess() {
         let _=stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000000\r\nConnection: close\r\n\r\n012345678901234567890123456789").await;
     });
     let mut policy = immediate_policy();
+    policy.attempt_timeout_ms = wait::watchdog_ms(policy.attempt_timeout_ms);
     policy.max_response_bytes = 16;
     let resolver = Arc::new(
         docsbase_memory::daemon::remote::BoundedResolver::with_settings(

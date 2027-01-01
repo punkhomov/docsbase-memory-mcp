@@ -82,7 +82,12 @@ impl Env {
     fn start_daemon(&mut self) {
         let child = self
             .cmd()
-            .args(["serve", "--detached", "--grace-ms", "3000"])
+            .args([
+                "serve",
+                "--detached",
+                "--grace-ms",
+                &wait::grace_ms_arg(3_000),
+            ])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

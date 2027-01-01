@@ -169,7 +169,12 @@ fn lock_recovered_after_kill() {
     let state_file = env.cache().join("state/daemon.json");
     let mut child = env
         .cli()
-        .args(["serve", "--detached", "--grace-ms", "1000"])
+        .args([
+            "serve",
+            "--detached",
+            "--grace-ms",
+            &wait::grace_ms_arg(1_000),
+        ])
         .spawn()
         .expect("spawn daemon");
     assert!(

@@ -17,7 +17,7 @@ function deferred<T = void>() {
   });
   return { promise, resolve };
 }
-function input() {
+function input(requestTimeoutMs = watchdogMs(10000)) {
   return {
     http: {
       host: '127.0.0.1',
@@ -33,10 +33,10 @@ function input() {
       maxQueryBytes: 128,
       maxResultBytes: 4096,
       maxHits: 10,
-      requestTimeoutMs: 10000,
-      headersTimeoutMs: 10000,
+      requestTimeoutMs,
+      headersTimeoutMs: requestTimeoutMs,
       headerCheckIntervalMs: 1000,
-      idleTimeoutMs: 10000,
+      idleTimeoutMs: watchdogMs(10000),
       keepAliveTimeoutMs: 1000,
       maxRequestsPerSocket: 20,
     },
@@ -52,7 +52,7 @@ function input() {
         searchConnections: 1,
         controlConnections: 1,
         queueLimit: 0,
-        requestTimeoutMs: 10000,
+        requestTimeoutMs,
       },
     },
   };
@@ -120,7 +120,7 @@ for (const route of ['/search', '/ready']) {
         arrived.resolve();
       }
     });
-    const settings = input();
+    const settings = input(10000);
     settings.client.endpoint = endpoint;
     const { port } = await listen(t, undefined, settings);
     const pending = request(port, 'deadline', route);
@@ -138,7 +138,7 @@ function frame(query: string, marker: string) {
   const body = JSON.stringify({ query });
   return `POST /search HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nX-Case: ${marker}\r\n\r\n${body}`;
 }
-async function pipeline(t: TestContext, failure: boolean) {
+async function pipeline(t: TestContext, failure: boolean, settings = input()) {
   const release = deferred<[]>();
   const ended = deferred<http.ServerResponse>();
   const consumed = deferred();
@@ -167,7 +167,7 @@ async function pipeline(t: TestContext, failure: boolean) {
     },
     close() {},
   };
-  const { port, service } = await listen(t, api);
+  const { port, service } = await listen(t, api, settings);
   service.server.on('request', (req) => {
     if (req.headers['x-case'] === 'queued') req.once('close', () => consumed.resolve());
   });
@@ -263,7 +263,7 @@ test('buffered error delivery cannot outlive the original deadline or gain a flu
   let now = 0;
   t.mock.method(performance, 'now', () => now);
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const state = await pipeline(t, true);
+  const state = await pipeline(t, true, input(10000));
   try {
     now = 10000;
     t.mock.timers.tick(10000);

@@ -106,7 +106,7 @@ fn web_attaches_to_running_daemon_after_global_config_becomes_invalid() {
 
     let mut daemon = ChildGuard(
         command(root.path())
-            .args(["serve", "--grace-ms", "60000"])
+            .args(["serve", "--grace-ms", &wait::grace_ms_arg(60_000)])
             .spawn()
             .unwrap(),
     );

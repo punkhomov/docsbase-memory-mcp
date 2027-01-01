@@ -38,7 +38,12 @@ impl Env {
             write_file(root.path(), rel, body);
         }
         let daemon = Command::new(daemon_bin())
-            .args(["serve", "--detached", "--grace-ms", "3000"])
+            .args([
+                "serve",
+                "--detached",
+                "--grace-ms",
+                &wait::grace_ms_arg(3_000),
+            ])
             .env("DOCSBASE_CACHE_DIR", cache.path())
             .env("DOCSBASE_CONFIG_DIR", cache.path().join("config"))
             .current_dir(root.path())

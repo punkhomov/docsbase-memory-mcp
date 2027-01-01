@@ -85,7 +85,12 @@ impl Env {
         }
         let child = command
             .current_dir(cwd)
-            .args(["serve", "--detached", "--grace-ms", "3000"])
+            .args([
+                "serve",
+                "--detached",
+                "--grace-ms",
+                &wait::grace_ms_arg(3_000),
+            ])
             .spawn()
             .expect("spawn daemon");
         if let Some(mut previous) = self.daemon.replace(child) {

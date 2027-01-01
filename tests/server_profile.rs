@@ -130,7 +130,7 @@ fn assert_catalog_views(client: &mut Client, updated: i64, state: &str, other: i
 fn start_shared_daemon(cache: &Path, config: &Path) -> (Daemon, test_transport::TestTransport) {
     let mut daemon = Daemon(
         cli(cache, config)
-            .arg("serve")
+            .args(["serve", "--grace-ms", &wait::grace_ms_arg(5_000)])
             .current_dir(config)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -767,7 +767,12 @@ fn website_readers_bind_readonly_and_explicit_sync_updates_real_index_with_watch
 #[test]
 fn explicit_shared_replaces_global_website_and_invalid_selectors_never_start() {
     let env = ProfileEnv::indexed();
-    let mut shared = env.start(&["--profile", "shared", "--grace-ms", "60000"]);
+    let mut shared = env.start(&[
+        "--profile",
+        "shared",
+        "--grace-ms",
+        &wait::grace_ms_arg(60_000),
+    ]);
     let status = env
         .connect()
         .call_tool("status", serde_json::json!({}))
@@ -1016,7 +1021,12 @@ fn explicit_shared_retains_legacy_source_fallback_and_readonly_unbound_binding()
     ] {
         let env = ProfileEnv::indexed();
         std::fs::write(env.config.path().join("config.toml"), source).unwrap();
-        let mut daemon = env.start(&["--profile", "shared", "--grace-ms", "60000"]);
+        let mut daemon = env.start(&[
+            "--profile",
+            "shared",
+            "--grace-ms",
+            &wait::grace_ms_arg(60_000),
+        ]);
         let mut client = env.connect();
         assert!(matches!(
             client
@@ -1113,7 +1123,12 @@ fn explicit_project_status_uses_fixed_readonly_binding_from_unrelated_cwd() {
 #[test]
 fn explicit_status_is_unavailable_in_shared_and_does_not_register_unknown_roots() {
     let env = ProfileEnv::indexed();
-    let mut shared = env.start(&["--profile", "shared", "--grace-ms", "60000"]);
+    let mut shared = env.start(&[
+        "--profile",
+        "shared",
+        "--grace-ms",
+        &wait::grace_ms_arg(60_000),
+    ]);
     let output = cli(env.cache.path(), env.config.path())
         .args(["status", "--project"])
         .arg(env.root.path())

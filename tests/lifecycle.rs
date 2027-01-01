@@ -50,7 +50,7 @@ fn owner_connection_limit_is_enforced_by_the_accept_loop() {
     let _child = ChildGuard(
         env.cli()
             .env("DOCSBASE_CONFIG_DIR", config.path())
-            .args(["serve", "--grace-ms", "60000"])
+            .args(["serve", "--grace-ms", &wait::grace_ms_arg(60_000)])
             .spawn()
             .unwrap(),
     );
@@ -380,7 +380,12 @@ fn connection_flood_is_refused_and_daemon_survives() {
     // must stay up for the whole test.
     let mut child = env
         .cli()
-        .args(["serve", "--detached", "--grace-ms", "60000"])
+        .args([
+            "serve",
+            "--detached",
+            "--grace-ms",
+            &wait::grace_ms_arg(60_000),
+        ])
         .spawn()
         .expect("spawn serve");
     assert!(
@@ -498,7 +503,12 @@ fn assert_sync_history(config_version: Option<u8>, keep: usize, job_count: usize
     assert!(indexed.status.success(), "{config_version:?}: {indexed:?}");
     let mut daemon = ChildGuard(
         command()
-            .args(["serve", "--detached", "--grace-ms", "10000"])
+            .args([
+                "serve",
+                "--detached",
+                "--grace-ms",
+                &wait::grace_ms_arg(10_000),
+            ])
             .spawn()
             .unwrap(),
     );

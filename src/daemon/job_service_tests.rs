@@ -6,7 +6,7 @@ use std::task::{Context, Poll, Waker};
 fn operation() -> SearchOperation {
     SearchOperation::with_timeout(
         std::time::Instant::now(),
-        std::time::Duration::from_secs(60),
+        crate::test_wait::watchdog_secs(60),
         Cancellation::new(),
     )
     .unwrap()

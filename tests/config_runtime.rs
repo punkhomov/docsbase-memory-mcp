@@ -88,7 +88,12 @@ impl Env {
     }
 
     fn start_daemon_with(&mut self, mut command: Command) {
-        command.args(["serve", "--detached", "--grace-ms", "3000"]);
+        command.args([
+            "serve",
+            "--detached",
+            "--grace-ms",
+            &wait::grace_ms_arg(3_000),
+        ]);
         self.start_daemon_child(command);
     }
 
@@ -219,9 +224,11 @@ fn runner_waits_cover_ipc_and_watcher_without_changing_product_defaults() {
         assert_eq!(product, Duration::from_secs(2));
         if mode == "ci" {
             assert!(ipc >= Duration::from_mins(5));
+            assert!(wait::grace_ms_arg(3_000).parse::<u64>().unwrap() >= 300_000);
             assert!(watcher_deadline() >= Duration::from_mins(5));
         } else {
             assert_eq!(ipc, product);
+            assert_eq!(wait::grace_ms_arg(3_000), "3000");
             assert_eq!(wait::watchdog_secs(10), Duration::from_secs(10));
         }
         assert_eq!(
@@ -1106,7 +1113,7 @@ fn v2_live_plan_uses_effective_global_settings_for_restart() {
     };
     write_global(1200, "# Startup file");
     env.run_json(&["index"]);
-    env.start_daemon(); // --grace-ms=3000 overrides the file
+    env.start_daemon(); // --grace-ms overrides the file
     let mut client = env.client();
     client.handshake(env.root()).unwrap();
     let baseline = env.run_json(&["config", "plan", "--live", "--check"]);
@@ -1310,7 +1317,7 @@ fn serve_with_injected_lock_data(data: &std::ffi::OsStr) {
     let config = PathBuf::from(std::env::var_os("DOCSBASE_CONFIG_DIR").unwrap());
     let snapshot = LaunchSnapshot::capture_from(&config);
     let patch = DaemonPatch {
-        idle_grace_ms: Some(15_000),
+        idle_grace_ms: Some(wait::watchdog_ms(15_000)),
         ..DaemonPatch::default()
     };
     let bootstrap = BootstrapContext::capture_with(2, EntrypointFacts::standalone(), |key| {

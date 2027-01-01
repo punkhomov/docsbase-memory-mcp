@@ -699,6 +699,12 @@ mod transport_tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
 
+    fn fixture_transport(mut transport: ReqwestTransport) -> ReqwestTransport {
+        // The per-request timeout overrides the client default but is capped here.
+        transport.attempt_timeout = crate::test_wait::watchdog(transport.attempt_timeout);
+        transport
+    }
+
     async fn receive_request(socket: &mut TcpStream) {
         let mut headers = Vec::new();
         while !headers.ends_with(b"\r\n\r\n") {
@@ -752,7 +758,7 @@ mod transport_tests {
 
     #[tokio::test]
     async fn openrouter_probe_preserves_status_on_unreadable_error_bodies() {
-        let probe = ReqwestTransport::for_probe().unwrap();
+        let probe = fixture_transport(ReqwestTransport::for_probe().unwrap());
         for (status, length, body, hint) in [
             (402, 1, b"\xff".as_slice(), "credits"),
             (429, 20, b"truncated", "rate limit"),
@@ -773,7 +779,7 @@ mod transport_tests {
             );
         }
         assert!(post_fixture(&probe, 200, 1, b"\xff").await.is_err());
-        let strict = ReqwestTransport::new().unwrap();
+        let strict = fixture_transport(ReqwestTransport::new().unwrap());
         assert!(post_fixture(&strict, 402, 1, b"\xff").await.is_err());
     }
 
@@ -814,7 +820,9 @@ mod transport_tests {
                 )
                 .unwrap(),
             );
-            let transport = ReqwestTransport::with_settings(settings.settings(), resolver).unwrap();
+            let transport = fixture_transport(
+                ReqwestTransport::with_settings(settings.settings(), resolver).unwrap(),
+            );
             let request = WireRequest {
                 url,
                 headers: vec![("Content-Type".into(), "application/json".into())],

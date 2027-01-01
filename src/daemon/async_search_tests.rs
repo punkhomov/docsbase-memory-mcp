@@ -29,6 +29,7 @@ fn remote_fixture(transport: &Arc<WireGate>) -> Arc<RemoteFixture> {
         .unwrap()
         .into_settings();
     policy.retry_attempts = 1;
+    policy.attempt_timeout_ms = crate::test_wait::watchdog_ms(policy.attempt_timeout_ms);
     Arc::new(RemoteFixture {
         execution: RemoteExecution::with_transport(
             &policy,
@@ -141,24 +142,15 @@ impl AsyncEmbedder for RemoteFixture {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn remote_query_wait_releases_search_capacity_for_actual_lexical_dispatch() {
     let transport = wire_gate();
-    let remote = Arc::new(RemoteFixture {
-        execution: RemoteExecution::with_transport(
-            crate::hybrid::remote_settings::standalone()
-                .unwrap()
-                .settings(),
-            crate::daemon::settings::standalone().unwrap().settings(),
-            transport.clone(),
-        )
-        .unwrap(),
-        legacy: tokio::runtime::Handle::current(),
-        sync_calls: AtomicUsize::new(0),
-    });
+    let remote = remote_fixture(&transport);
     let mut fixture = search_phase_tests::Fixture::new(HybridStages {
         embedder: Some(remote.clone()),
         ranking: Ranking::Rrf,
         reranker: None,
     });
     let shared = Arc::get_mut(&mut fixture.shared).unwrap();
+    shared.global_config.search.request_timeout_ms =
+        crate::test_wait::watchdog_ms(shared.global_config.search.request_timeout_ms);
     let mut policy = shared.global_config.daemon.clone();
     policy.search_active = 1;
     shared.workers = Arc::new(
@@ -203,7 +195,18 @@ async fn remote_query_wait_releases_search_capacity_for_actual_lexical_dispatch(
     .await;
     // Always release provider work before assertions/runtime teardown in the RED path.
     transport.release.add_permits(1);
-    let _first = first.await.unwrap();
+    let result = first.await.unwrap();
+    assert!(
+        matches!(result, Err(Error::Project { ref message, .. })
+        if message == "project configuration changed before search preparation"),
+        "{result:?}"
+    );
+    // Only the original, still-pending attempt can consume this permit.
+    assert_eq!(
+        transport.release.available_permits(),
+        0,
+        "provider stopped before lexical dispatch finished"
+    );
     let lexical = second
         .expect("lexical dispatch must finish while the first HTTP attempt is held")
         .unwrap();

@@ -18,6 +18,18 @@ pub fn watchdog_secs(local: u64) -> Duration {
     watchdog(Duration::from_secs(local))
 }
 
+#[allow(dead_code)] // Only fixtures with millisecond configuration use this adapter.
+pub fn watchdog_ms(local: u64) -> u64 {
+    u64::try_from(watchdog(Duration::from_millis(local)).as_millis()).unwrap()
+}
+
+/// A registry connection alone doesn't keep a shared daemon alive between calls.
+/// Only use this for daemons the fixture stops explicitly.
+#[allow(dead_code)]
+pub fn grace_ms_arg(local: u64) -> String {
+    watchdog_ms(local).to_string()
+}
+
 #[allow(dead_code)] // Some integration binaries only need the watchdog.
 #[track_caller]
 pub fn until(local: Duration, ready: impl FnMut() -> bool) -> bool {

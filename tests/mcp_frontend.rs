@@ -591,7 +591,12 @@ fn recovers_after_daemon_stop() {
         .expect("index ok");
     let mut daemon = env
         .cmd(&daemon_bin())
-        .args(["serve", "--detached", "--grace-ms", "2000"])
+        .args([
+            "serve",
+            "--detached",
+            "--grace-ms",
+            &wait::grace_ms_arg(2_000),
+        ])
         .spawn()
         .expect("spawn daemon");
     assert!(
@@ -638,7 +643,12 @@ fn unregistered_project_hint() {
     let env = Env::new(&[("docs/a.md", DOC)]);
     let mut daemon = env
         .cmd(&daemon_bin())
-        .args(["serve", "--detached", "--grace-ms", "3000"])
+        .args([
+            "serve",
+            "--detached",
+            "--grace-ms",
+            &wait::grace_ms_arg(3_000),
+        ])
         .spawn()
         .expect("spawn daemon");
     assert!(

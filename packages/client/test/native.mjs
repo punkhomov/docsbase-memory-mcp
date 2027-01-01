@@ -44,7 +44,7 @@ const make = (overrides) => {
 let daemon;
 let daemonExit;
 let daemonLog = '';
-async function start(args = ['--grace-ms', '60000']) {
+async function start(args = ['--grace-ms', String(watchdogMs(60000))]) {
   mkdirSync(join(cache, 'state'), { recursive: true });
   // Subscribe before spawn, then probe before waiting: no missed readiness edge.
   const events = watch(join(cache, 'state'));

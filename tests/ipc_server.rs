@@ -74,7 +74,12 @@ impl Env {
     fn start_daemon(&mut self) {
         let child = self
             .cmd()
-            .args(["serve", "--detached", "--grace-ms", "3000"])
+            .args([
+                "serve",
+                "--detached",
+                "--grace-ms",
+                &wait::grace_ms_arg(3_000),
+            ])
             .spawn()
             .expect("spawn daemon");
         self.daemon = Some(child);

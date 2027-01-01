@@ -71,7 +71,7 @@ impl Env {
     }
 
     fn start_daemon(&mut self) {
-        self.start_daemon_with_grace(3000);
+        self.start_daemon_with_grace(wait::watchdog_ms(3_000));
     }
 
     fn start_daemon_with_grace(&mut self, grace_ms: u64) {
