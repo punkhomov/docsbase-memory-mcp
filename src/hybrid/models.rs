@@ -1842,7 +1842,7 @@ mod tests {
         );
         drop(exclusive_guard);
         let result = rx
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(crate::test_wait::watchdog_secs(5))
             .expect("fetch completes after release");
         result.expect("fetch ok");
         thread.join().expect("thread joins");

@@ -1,3 +1,4 @@
+import { watchdogMs } from './watchdog.ts';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
@@ -62,7 +63,7 @@ async function clientPeer(
 }
 
 test('bounded FIFO search admission and independent project-only status', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const arrived = deferred<Socket>();
   const seen: string[] = [];
@@ -92,7 +93,7 @@ test('bounded FIFO search admission and independent project-only status', {
 });
 
 test('cancelled queued waiter frees capacity and is never dispatched', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const arrived = deferred<Socket>();
   const seen: string[] = [];
@@ -114,7 +115,7 @@ test('cancelled queued waiter frees capacity and is never dispatched', {
 });
 
 test('active abort closes interrupted connection, next call handshakes again', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const arrived = deferred();
   let hellos = 0;
@@ -143,7 +144,7 @@ test('active abort closes interrupted connection, next call handshakes again', {
 });
 
 test('transport failure never replays a dispatched search; later call reconnects', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let searches = 0,
     hellos = 0;
@@ -169,7 +170,7 @@ test('transport failure never replays a dispatched search; later call reconnects
 });
 
 test('daemon errors preserve code/instruction and keep valid channel reusable', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let count = 0;
   const client = await clientPeer(t, (_request, socket) => {
@@ -195,7 +196,7 @@ test('daemon errors preserve code/instruction and keep valid channel reusable', 
 });
 
 test('options are snapshotted before queueing and omitted defaults stay absent', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const arrived = deferred<Socket>();
   const args: unknown[] = [];
@@ -219,7 +220,7 @@ test('options are snapshotted before queueing and omitted defaults stay absent',
 });
 
 test('literal negotiation and option validation happen before Search dispatch', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const methods: string[] = [];
   const endpoint = await peer(t, (request, socket) => {
@@ -251,7 +252,7 @@ test('literal negotiation and option validation happen before Search dispatch', 
 });
 
 test('preprocessing consumes original deadline before any socket admission', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let now = 0,
     calls = 0;
@@ -283,7 +284,7 @@ test('preprocessing consumes original deadline before any socket admission', {
 });
 
 test('search context includes preprocessing and Hello/bind under one budget', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let now = 0;
   let context: unknown;
@@ -313,7 +314,7 @@ test('search context includes preprocessing and Hello/bind under one budget', {
 
 for (const method of ['Search', 'CallTool'] as const) {
   test(`${method} final serialization cannot write after the original deadline`, {
-    timeout: 10000,
+    timeout: watchdogMs(10000),
   }, async (t) => {
     let now = 100,
       serializations = 0;
@@ -352,7 +353,7 @@ for (const method of ['Search', 'CallTool'] as const) {
   });
 
   test(`${method} Hello decoding cannot bind after the original deadline`, {
-    timeout: 10000,
+    timeout: watchdogMs(10000),
   }, async (t) => {
     let now = 100,
       decodes = 0;
@@ -386,7 +387,7 @@ for (const method of ['Search', 'CallTool'] as const) {
 }
 
 test('deadline interrupts pending Hello instead of starting a fresh exchange budget', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let now = 0;
   const arrived = deferred();
@@ -408,7 +409,7 @@ test('deadline interrupts pending Hello instead of starting a fresh exchange bud
 });
 
 test('queued expiry never dispatches work and cleans up active/pending operations', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let now = 0,
     searches = 0;
@@ -430,7 +431,7 @@ test('queued expiry never dispatches work and cleans up active/pending operation
 });
 
 test('close rejects active, pending and future calls, without stopping daemon', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const arrived = deferred();
   const methods: string[] = [];
@@ -451,7 +452,7 @@ test('close rejects active, pending and future calls, without stopping daemon', 
 });
 
 test('configured parallel slots run together and preserve FIFO past cancelled waiter', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const arrived = deferred();
   const sockets: Socket[] = [];
@@ -486,7 +487,7 @@ test('configured parallel slots run together and preserve FIFO past cancelled wa
 });
 
 test('zero pending policy rejects immediately while pre-aborted calls do no preparation', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   const arrived = deferred();
   const client = await clientPeer(t, () => arrived.resolve(), {
@@ -520,7 +521,7 @@ test('zero pending policy rejects immediately while pre-aborted calls do no prep
 });
 
 test('malformed search payload poisons channel and stale idle channels are not reused', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let hellos = 0,
     queries = 0;
@@ -542,7 +543,7 @@ test('malformed search payload poisons channel and stale idle channels are not r
 });
 
 test('queued context accounts only actual FIFO wait without resetting original deadline', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let now = 0;
   t.mock.method(performance, 'now', () => now);
@@ -567,7 +568,7 @@ test('queued context accounts only actual FIFO wait without resetting original d
 });
 
 test('plain owned tags cannot invoke user toJSON or retain a changed queued payload', {
-  timeout: 10000,
+  timeout: watchdogMs(10000),
 }, async (t) => {
   let serializations = 0,
     captured: unknown;

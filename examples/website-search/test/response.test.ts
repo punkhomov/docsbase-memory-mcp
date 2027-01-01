@@ -1,3 +1,4 @@
+import { watchdogMs } from '../../../packages/client/test/watchdog.ts';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -96,7 +97,7 @@ function request(port: number, query = 'replacement', path = '/search', marker =
 }
 for (const route of ['/search', '/ready']) {
   test(`HTTP deadline during active official SDK ${route} is 504 without replay`, {
-    timeout: 60000,
+    timeout: watchdogMs(60000),
   }, async (t) => {
     let now = 0;
     let calls = 0;
@@ -183,7 +184,7 @@ async function pipeline(t: TestContext, failure: boolean) {
 }
 
 test('pipelined completed POST close after end cancels queued response and promptly frees its lane', {
-  timeout: 60000,
+  timeout: watchdogMs(60000),
 }, async (t) => {
   const state = await pipeline(t, false);
   try {
@@ -200,7 +201,7 @@ test('pipelined completed POST close after end cancels queued response and promp
 });
 for (const terminal of ['finish', 'close']) {
   test(`buffered failed response retains admission until actual ${terminal}`, {
-    timeout: 60000,
+    timeout: watchdogMs(60000),
   }, async (t) => {
     const state = await pipeline(t, true);
     try {
@@ -224,7 +225,7 @@ for (const terminal of ['finish', 'close']) {
 }
 
 test('end callback write error destroys failed delivery rather than counting success', {
-  timeout: 60000,
+  timeout: watchdogMs(60000),
 }, async (t) => {
   const completed = deferred<http.ServerResponse>();
   const original = http.ServerResponse.prototype.end;
@@ -257,7 +258,7 @@ test('end callback write error destroys failed delivery rather than counting suc
 });
 
 test('buffered error delivery cannot outlive the original deadline or gain a flush grace', {
-  timeout: 60000,
+  timeout: watchdogMs(60000),
 }, async (t) => {
   let now = 0;
   t.mock.method(performance, 'now', () => now);

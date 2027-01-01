@@ -16,8 +16,12 @@ use docsbase_memory::ipc::client::Client;
 use docsbase_memory::ipc::protocol::MAX_FRAME_BYTES;
 use docsbase_memory::platform;
 
+#[path = "support/daemon_client.rs"]
+mod daemon_client;
 #[path = "support/transport.rs"]
 mod test_transport;
+#[path = "support/wait.rs"]
+mod wait;
 
 struct Env {
     transport: test_transport::TestTransport,
@@ -85,7 +89,7 @@ impl Env {
             .expect("spawn daemon");
         self.daemon = Some(child);
         assert!(
-            wait_until(Duration::from_secs(10), || platform::exists(
+            wait::until(Duration::from_secs(10), || platform::exists(
                 &platform::daemon_endpoint(self.cache())
             )),
             "socket must appear"
@@ -93,13 +97,7 @@ impl Env {
     }
 
     fn client(&self) -> Client {
-        for _ in 0..100 {
-            if let Some(client) = Client::connect(&self.transport, self.cache()) {
-                return client;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        panic!("daemon not connectable");
+        daemon_client::wait_for_client(&self.transport, self.cache())
     }
 
     fn bound(&mut self) -> Client {
@@ -129,17 +127,6 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) {
         fs::create_dir_all(parent).expect("mkdir");
     }
     fs::write(path, bytes).expect("write file");
-}
-
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if condition() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    false
 }
 
 fn index_project(env: &Env) {
@@ -239,7 +226,7 @@ fn pagination_stable() {
     );
     // Wait until the watcher indexed it, otherwise the assertion is vacuous
     // (FR-15: search sees a new file within ~2 s).
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + wait::watchdog_secs(15);
     let mut visible = false;
     while Instant::now() < deadline {
         match client.call_tool("list_docs", json!({ "limit": 2 })) {

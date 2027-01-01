@@ -17,6 +17,8 @@ use docsbase_memory::platform;
 mod mcp_result;
 #[path = "support/transport.rs"]
 mod test_transport;
+#[path = "support/wait.rs"]
+mod wait;
 
 struct Env {
     cache: TempDir,
@@ -59,17 +61,6 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) {
         fs::create_dir_all(parent).expect("mkdir");
     }
     fs::write(path, bytes).expect("write file");
-}
-
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if condition() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-    false
 }
 
 /// Minimal daemon recording negotiation, binding and tool calls; stops on drop.
@@ -531,7 +522,7 @@ fn search_proxied_to_daemon() {
     );
     assert_eq!(response["result"]["isError"], false);
     assert!(
-        wait_until(Duration::from_secs(2), || seen
+        wait::until(Duration::from_secs(2), || seen
             .lock()
             .expect("lock")
             .iter()
@@ -604,7 +595,7 @@ fn recovers_after_daemon_stop() {
         .spawn()
         .expect("spawn daemon");
     assert!(
-        wait_until(Duration::from_secs(10), || platform::exists(
+        wait::until(Duration::from_secs(10), || platform::exists(
             &platform::daemon_endpoint(env.cache.path())
         )),
         "socket must appear"
@@ -651,7 +642,7 @@ fn unregistered_project_hint() {
         .spawn()
         .expect("spawn daemon");
     assert!(
-        wait_until(Duration::from_secs(10), || platform::exists(
+        wait::until(Duration::from_secs(10), || platform::exists(
             &platform::daemon_endpoint(env.cache.path())
         )),
         "socket must appear"
@@ -693,7 +684,7 @@ fn frontend_rejects_oversized_frame() {
     }
     let _ = mcp.stdin.flush();
 
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + wait::watchdog_secs(10);
     let mut exited = false;
     while Instant::now() < deadline {
         if mcp.child.try_wait().expect("try_wait").is_some() {

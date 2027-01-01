@@ -26,3 +26,6 @@ extern crate self as docsbase_memory;
 #[cfg(test)]
 #[path = "../tests/support/transport.rs"]
 pub(crate) mod test_transport;
+#[cfg(test)]
+#[path = "../tests/support/wait.rs"]
+pub(crate) mod test_wait;

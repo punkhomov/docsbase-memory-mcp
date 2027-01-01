@@ -16,8 +16,12 @@ use docsbase_memory::ipc::client::Client;
 use docsbase_memory::ipc::protocol::{FRAME_OVERHEAD, MAX_FRAME_BYTES};
 use docsbase_memory::platform;
 
+#[path = "support/daemon_client.rs"]
+mod daemon_client;
 #[path = "support/transport.rs"]
 mod test_transport;
+#[path = "support/wait.rs"]
+mod wait;
 
 struct Env {
     transport: test_transport::TestTransport,
@@ -97,7 +101,7 @@ impl Env {
             .expect("spawn daemon");
         self.daemon = Some(child);
         assert!(
-            wait_until(Duration::from_secs(10), || platform::exists(
+            wait::until(Duration::from_secs(10), || platform::exists(
                 &platform::daemon_endpoint(self.cache())
             )),
             "socket must appear"
@@ -110,13 +114,7 @@ impl Env {
     }
 
     fn client(&self) -> Client {
-        for _ in 0..100 {
-            if let Some(client) = Client::connect(&self.transport, self.cache()) {
-                return client;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        panic!("daemon not connectable");
+        daemon_client::wait_for_client(&self.transport, self.cache())
     }
 }
 
@@ -140,17 +138,6 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) {
         fs::create_dir_all(parent).expect("mkdir");
     }
     fs::write(path, bytes).expect("write file");
-}
-
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if condition() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    false
 }
 
 fn doc(body: &str) -> String {
@@ -222,6 +209,50 @@ fn search_response_before(
 }
 
 #[test]
+fn runner_waits_cover_ipc_and_watcher_without_changing_product_defaults() {
+    const CASE: &str = "DOCSBASE_TEST_RUNNER_WAITS";
+    if let Ok(mode) = std::env::var(CASE) {
+        let ipc = daemon_client::SETTINGS.ipc_io_timeout();
+        let product = docsbase_memory::config::Config::default()
+            .client
+            .ipc_io_timeout();
+        assert_eq!(product, Duration::from_secs(2));
+        if mode == "ci" {
+            assert!(ipc >= Duration::from_mins(5));
+            assert!(watcher_deadline() >= Duration::from_mins(5));
+        } else {
+            assert_eq!(ipc, product);
+            assert_eq!(wait::watchdog_secs(10), Duration::from_secs(10));
+        }
+        assert_eq!(
+            wait::watchdog(Duration::from_mins(10)),
+            Duration::from_mins(10)
+        );
+        return;
+    }
+
+    // Each process resolves its own fixture policy, without mutating libtest's environment.
+    for (ci, actions, expected) in [
+        ("true", "false", "ci"),
+        ("false", "true", "ci"),
+        ("false", "false", "local"),
+    ] {
+        let result = assert_cmd::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "runner_waits_cover_ipc_and_watcher_without_changing_product_defaults",
+            ])
+            .env(CASE, expected)
+            .env("CI", ci)
+            .env("GITHUB_ACTIONS", actions)
+            .timeout(Duration::from_mins(5))
+            .assert()
+            .success();
+        assert!(String::from_utf8_lossy(&result.get_output().stdout).contains("1 passed"));
+    }
+}
+
+#[test]
 fn direct_index_obeys_configured_sqlite_busy_timeout() {
     let env = Env::new(&[(
         "readme.md",
@@ -256,7 +287,8 @@ wal_attempts = 1
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    let exited = wait_until(Duration::from_secs(12), || {
+    // This bound distinguishes a zero busy timeout from SQLite's 30 s application default.
+    let exited = wait::poll_until(Duration::from_secs(12), || {
         child.try_wait().unwrap().is_some()
     });
     if !exited {
@@ -633,7 +665,7 @@ fn broken_global_config_blocks_open_until_restart() {
 /// the same batch can take 4-5x longer there. The bound only gates the
 /// failure path: a passing run returns as soon as the entry is indexed.
 fn watcher_deadline() -> Duration {
-    Duration::from_secs(if cfg!(windows) { 60 } else { 20 })
+    wait::watchdog(Duration::from_secs(if cfg!(windows) { 60 } else { 20 }))
 }
 
 #[test]
@@ -1138,7 +1170,7 @@ fn v2_live_plan_reports_profile_restart_for_an_excluded_project() {
             .spawn()
             .unwrap(),
     );
-    assert!(wait_until(Duration::from_secs(10), || platform::exists(
+    assert!(wait::until(Duration::from_secs(10), || platform::exists(
         &platform::daemon_endpoint(env.cache())
     )));
     let mut client = env.client();
@@ -2050,7 +2082,7 @@ fn v2_startup_policy_refuses_or_applies_a_required_local_replacement() {
             .spawn()
             .unwrap(),
     );
-    assert!(wait_until(Duration::from_secs(10), || platform::exists(
+    assert!(wait::until(Duration::from_secs(10), || platform::exists(
         &platform::daemon_endpoint(env.cache())
     )));
     let mut client = env.client();
@@ -2165,7 +2197,7 @@ fn v2_startup_uses_the_cli_profile_override_for_planning_and_apply() {
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    if !wait_until(Duration::from_secs(10), || {
+    if !wait::until(Duration::from_secs(10), || {
         fixed.try_wait().unwrap().is_some()
     }) {
         let _ = fixed.kill();

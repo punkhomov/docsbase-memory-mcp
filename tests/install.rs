@@ -13,8 +13,12 @@ use docsbase_memory::daemon::lifecycle::{daemon_pid, stop_daemon};
 use docsbase_memory::ipc::client::Client;
 use docsbase_memory::platform;
 
+#[path = "support/daemon_client.rs"]
+mod daemon_client;
 #[path = "support/transport.rs"]
 mod test_transport;
+#[path = "support/wait.rs"]
+mod wait;
 
 struct Env {
     transport: test_transport::TestTransport,
@@ -112,13 +116,7 @@ impl Env {
     }
 
     fn client(&self) -> Client {
-        for _ in 0..100 {
-            if let Some(client) = Client::connect(&self.transport, self.cache()) {
-                return client;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        panic!("daemon not connectable");
+        daemon_client::wait_for_client(&self.transport, self.cache())
     }
 
     fn start_daemon(&mut self) {
@@ -132,7 +130,7 @@ impl Env {
             .expect("spawn daemon");
         self.daemon = Some(child);
         assert!(
-            wait_until(Duration::from_secs(10), || {
+            wait::until(Duration::from_secs(10), || {
                 platform::exists(&platform::daemon_endpoint(self.cache()))
                     && self.cache().join("state/daemon.json").exists()
             }),
@@ -184,7 +182,7 @@ fn install_admission_uses_the_resolved_timeout() {
     .unwrap();
     let result = assert_cmd::Command::from_std(env.cmd())
         .arg("install")
-        .timeout(Duration::from_secs(10))
+        .timeout(wait::watchdog_secs(10))
         .assert()
         .failure();
     let stderr = String::from_utf8_lossy(&result.get_output().stderr);
@@ -273,17 +271,6 @@ fn daemon_state_pid(cache: &Path) -> u32 {
     u32::try_from(json["pid"].as_u64().expect("pid")).expect("pid fits")
 }
 
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if condition() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    false
-}
-
 const DOC: &str = "# Guide\n\ninstaller prose about widgets.\n";
 
 #[test]
@@ -337,7 +324,7 @@ fn update_stops_and_waits() {
     let manifest = env.install();
     assert_eq!(manifest["binary"], serde_json::json!(canon(&env.binary())));
     assert!(
-        wait_until(Duration::from_secs(2), || !process_alive(pid)),
+        wait::until(Duration::from_secs(2), || !process_alive(pid)),
         "install must wait for the daemon process to exit"
     );
     assert!(daemon_pid(env.cache()).is_none(), "no daemon may remain");
@@ -550,7 +537,7 @@ fn update_waits_for_running_job() {
     let manifest = env.install();
     assert_eq!(manifest["binary"], serde_json::json!(canon(&env.binary())));
     assert!(
-        wait_until(Duration::from_secs(2), || !process_alive(pid)),
+        wait::until(Duration::from_secs(2), || !process_alive(pid)),
         "install must wait for the busy daemon to exit"
     );
     let installed = fs::read(env.binary()).expect("read installed binary");
@@ -581,7 +568,7 @@ fn concurrent_stops_do_not_wedge() {
         assert!(ok, "concurrent stop must succeed; stderr: {stderr}");
     }
     assert!(
-        wait_until(Duration::from_secs(3), || !process_alive(pid)),
+        wait::until(Duration::from_secs(3), || !process_alive(pid)),
         "daemon must exit after concurrent stops"
     );
 }
@@ -608,7 +595,7 @@ fn update_waits_for_synchronous_job() {
 
     let mut client = env.client();
     client
-        .set_read_timeout(Some(Duration::from_mins(2)))
+        .set_read_timeout(Some(wait::watchdog(Duration::from_mins(2))))
         .expect("timeout");
     // The project is not registered yet: this call runs the *first* full index
     // through the daemon, which takes far longer than the 5 s stop timeout.
@@ -639,7 +626,7 @@ fn update_waits_for_synchronous_job() {
         "in-flight job must complete: {job_result:?}"
     );
     assert!(
-        wait_until(Duration::from_secs(3), || !process_alive(pid)),
+        wait::until(Duration::from_secs(3), || !process_alive(pid)),
         "install must wait for the running job and process exit"
     );
     let installed = fs::read(env.binary()).expect("read installed binary");

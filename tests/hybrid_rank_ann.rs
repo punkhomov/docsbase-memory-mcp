@@ -9,6 +9,9 @@
 #![cfg(debug_assertions)]
 #![allow(clippy::cast_precision_loss, clippy::field_reassign_with_default)]
 
+#[path = "support/wait.rs"]
+mod wait;
+
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
@@ -143,7 +146,7 @@ fn exact_paths(db: &Db, cache: &Path, project: &Project, window: u32) -> Vec<Str
 }
 
 fn wait_for_ann(dense: &DenseCache, db: &Db, project_id: i64) -> Arc<AnnIndex> {
-    let deadline = Instant::now() + Duration::from_mins(2);
+    let deadline = Instant::now() + wait::watchdog(Duration::from_mins(2));
     loop {
         match dense
             .get(db, project_id, SpreadEmbedder.model_id())

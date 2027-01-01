@@ -1,11 +1,13 @@
 //! Native HTTP -> official SDK -> IPC -> fixed Website daemon acceptance.
 #![cfg(feature = "web")]
 
+#[path = "support/wait.rs"]
+mod wait;
+
 use docsbase_memory::ipc::protocol;
 use docsbase_memory::store::migrations::SCHEMA_VERSION;
 use serde_json::Value;
 use std::path::PathBuf;
-use std::time::Duration;
 
 #[test]
 fn website_http_search_updates_cancellation_and_reconnect_use_real_daemon() {
@@ -31,7 +33,7 @@ fn website_http_search_updates_cancellation_and_reconnect_use_real_daemon() {
         .env("DOCSBASE_DATA_DIR", root.path().join("data"))
         .env_remove("OPENROUTER_API_KEY")
         .env_remove("ORT_DYLIB_PATH")
-        .timeout(Duration::from_secs(240))
+        .timeout(wait::watchdog_secs(240))
         .assert()
         .success()
         .get_output()

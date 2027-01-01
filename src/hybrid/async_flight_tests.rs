@@ -158,7 +158,7 @@ async fn async_flight_publication_at_selection_registration_and_wait_cannot_lose
         let gate = Arc::new(Gate::default());
         assert_eq!(
             tokio::time::timeout(
-                Duration::from_secs(5),
+                crate::test_wait::watchdog_secs(5),
                 join(
                     registry.clone(),
                     1,
@@ -302,6 +302,7 @@ async fn async_flight_departing_long_peer_shortens_interest_without_new_work() {
     gate.ready.acquire().await.unwrap().forget();
     drop(long);
     assert!(
+        // A bound beyond the long member's 30 s deadline would also accept stale interest.
         tokio::time::timeout(Duration::from_secs(5), first)
             .await
             .unwrap()

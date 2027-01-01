@@ -356,7 +356,7 @@ impl Shared {
                         .send(())
                         .map_err(|()| failure("test observer lost"))?;
                     gate.proceed
-                        .recv_timeout(std::time::Duration::from_secs(30))
+                        .recv_timeout(crate::test_wait::watchdog_secs(30))
                         .map_err(io::Error::other)?;
                 }
             }

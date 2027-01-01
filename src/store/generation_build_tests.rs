@@ -1954,7 +1954,7 @@ fn discard_failed_quota_and_retry(env: &Env, request: LexicalBuildRequest) {
     // A writer may release the caller before its last directory handle drops.
     let read_lock = env.generation(2).join(".read.lock");
     let mut lock = RwLock::new(open_coordination_file(&read_lock, false).unwrap());
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let deadline = std::time::Instant::now() + crate::test_wait::watchdog_secs(30);
     loop {
         match lock.try_write() {
             Ok(_) => break,

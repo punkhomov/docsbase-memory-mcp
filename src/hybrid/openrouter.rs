@@ -741,9 +741,9 @@ mod transport_tests {
             socket.write_all(&reply).await.unwrap();
         });
         let result = transport
-            .post_json_limited(&request, Duration::from_secs(3), 64)
+            .post_json_limited(&request, crate::test_wait::watchdog_secs(3), 64)
             .await;
-        tokio::time::timeout(Duration::from_secs(4), server)
+        tokio::time::timeout(crate::test_wait::watchdog_secs(4), server)
             .await
             .unwrap()
             .unwrap();
@@ -821,9 +821,9 @@ mod transport_tests {
                 body: "{\"document\":\"synthetic private fixture\"}".into(),
             };
             let result = transport
-                .post_json_limited(&request, Duration::from_secs(3), 4096)
+                .post_json_limited(&request, crate::test_wait::watchdog_secs(3), 4096)
                 .await;
-            tokio::time::timeout(Duration::from_secs(4), origin_task)
+            tokio::time::timeout(crate::test_wait::watchdog_secs(4), origin_task)
                 .await
                 .unwrap()
                 .unwrap();

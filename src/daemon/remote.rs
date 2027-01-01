@@ -326,7 +326,7 @@ mod tests {
         );
         assert_eq!(activity.counter.load(Ordering::SeqCst), 1);
         release.send(()).unwrap();
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(crate::test_wait::watchdog_secs(5), async {
             while activity.counter.load(Ordering::SeqCst) != 0 {
                 events.recv().await.unwrap();
             }

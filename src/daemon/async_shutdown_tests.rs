@@ -1,5 +1,6 @@
 //! Actual producer/native retirement and root cancellation boundaries.
 use super::*;
+use crate::test_wait::watchdog_secs;
 
 #[test]
 fn stopped_watcher_keeps_physical_charge_and_defers_restart_until_native_drop_finishes() {
@@ -16,19 +17,19 @@ fn stopped_watcher_keeps_physical_charge_and_defers_restart_until_native_drop_fi
         let (release,proceed)=std::sync::mpsc::channel();let proceed=Mutex::new(proceed);
         fixture.shared.watchers.observe_producer_retirement(Arc::new(move || {
             if let Some(entered)=entered.lock().unwrap().take() {
-                entered.send(()).unwrap();proceed.lock().unwrap().recv_timeout(Duration::from_secs(10)).unwrap();
+                entered.send(()).unwrap();proceed.lock().unwrap().recv_timeout(watchdog_secs(10)).unwrap();
             }
         }));
         assert!(fixture.shared.ensure_watcher(&fixture.project).unwrap());
         assert_eq!(fixture.shared.activity.counter.load(Ordering::SeqCst),0,"idle watcher retirement owner is dormant");
         fixture.shared.watchers.stop_project(fixture.project.id);
-        tokio::time::timeout(Duration::from_secs(10),started).await.unwrap().unwrap();
+        tokio::time::timeout(watchdog_secs(10),started).await.unwrap().unwrap();
         let retained=fixture.shared.activity.counter.load(Ordering::SeqCst);
         let deferred=!fixture.shared.ensure_watcher(&fixture.project).unwrap();
         let progress=fixture.shared.workers.control().await;let independent=progress.is_ok();drop(progress);
         // Native producer gate is always released before assertions/root teardown.
         release.send(()).unwrap();
-        tokio::time::timeout(Duration::from_secs(10),async { while fixture.shared.watchers.watching(fixture.project.id) { tokio::task::yield_now().await; } }).await.unwrap();
+        tokio::time::timeout(watchdog_secs(10),async { while fixture.shared.watchers.watching(fixture.project.id) { tokio::task::yield_now().await; } }).await.unwrap();
         fixture.shared.activity.drain(Duration::from_millis(policy.settings().drain_poll_ms)).await;
         assert_eq!(retained,1,"original existing Activity remains through actual native watcher Drop/join");
         assert!(deferred,"same-project replacement must not accumulate another native producer while retirement is held");
@@ -66,7 +67,7 @@ fn root_cancels_actual_watcher_remote_and_joins_producer_before_runtime_drop() {
             "# Cancel\n\nactualheldwatcher\n",
         )
         .unwrap();
-        tokio::time::timeout(Duration::from_secs(10), provider.entered.acquire())
+        tokio::time::timeout(watchdog_secs(10), provider.entered.acquire())
             .await
             .unwrap()
             .unwrap()
@@ -158,7 +159,7 @@ fn invalidated_ann_worker_unwind_retires_the_original_activity_after_physical_da
         .await
         .unwrap();
         assert_eq!(result["state"], "done");
-        tokio::time::timeout(Duration::from_secs(5), finished)
+        tokio::time::timeout(watchdog_secs(5), finished)
             .await
             .unwrap()
             .unwrap();

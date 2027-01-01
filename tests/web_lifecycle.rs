@@ -1,7 +1,12 @@
 #![cfg(feature = "web")]
 #[cfg(unix)]
+#[path = "support/daemon_client.rs"]
+mod daemon_client;
+#[cfg(unix)]
 #[path = "support/transport.rs"]
 mod test_transport;
+#[path = "support/wait.rs"]
+mod wait;
 
 use std::{process::Command, time::Duration};
 
@@ -72,7 +77,7 @@ fn startup_lock_timeout_exits_without_waiting_for_blocking_thread() {
     let mut lock = fd_lock::RwLock::new(file);
     let _held = lock.write().unwrap();
     let mut child = assert_cmd::Command::from_std(command(root.path()));
-    child.arg("web").timeout(Duration::from_secs(10));
+    child.arg("web").timeout(wait::watchdog_secs(10));
     let output = child.assert().failure().get_output().clone();
     assert!(String::from_utf8_lossy(&output.stderr).contains("daemon startup deadline"));
 }
@@ -105,7 +110,7 @@ fn web_attaches_to_running_daemon_after_global_config_becomes_invalid() {
             .spawn()
             .unwrap(),
     );
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + wait::watchdog_secs(30);
     while daemon_pid(&cache) != Some(daemon.0.id()) {
         assert!(
             daemon.0.try_wait().unwrap().is_none(),
@@ -134,7 +139,7 @@ fn web_attaches_to_running_daemon_after_global_config_becomes_invalid() {
         let result = BufReader::new(stdout).read_line(&mut line).map(|_| line);
         let _ = tx.send(result);
     });
-    let line = rx.recv_timeout(Duration::from_secs(30)).unwrap().unwrap();
+    let line = rx.recv_timeout(wait::watchdog_secs(30)).unwrap().unwrap();
     assert!(
         line.starts_with("docsbase Web: http://127.0.0.1:"),
         "Web did not attach to the running daemon: {line:?}"
@@ -143,7 +148,7 @@ fn web_attaches_to_running_daemon_after_global_config_becomes_invalid() {
 #[cfg(unix)]
 #[test]
 fn ctrl_c_leaves_shared_daemon_alive_and_open_failure_is_nonfatal() {
-    use docsbase_memory::ipc::{client::Client, protocol::Request};
+    use docsbase_memory::ipc::protocol::Request;
     use std::{
         io::{BufRead, BufReader},
         process::Stdio,
@@ -163,10 +168,10 @@ fn ctrl_c_leaves_shared_daemon_alive_and_open_failure_is_nonfatal() {
         BufReader::new(stdout).read_line(&mut line).unwrap();
         tx.send(line).unwrap();
     });
-    let line = rx.recv_timeout(Duration::from_secs(30)).unwrap();
+    let line = rx.recv_timeout(wait::watchdog_secs(30)).unwrap();
     assert!(line.starts_with("docsbase Web: http://127.0.0.1:"));
     let transport = test_transport::TestTransport::new(4);
-    let mut client = Client::connect(&transport, &root.path().join("cache")).unwrap();
+    let mut client = daemon_client::connect(&transport, &root.path().join("cache")).unwrap();
     client.handshake_registry().unwrap();
     client
         .call(Request::BindReadOnly {
@@ -181,7 +186,7 @@ fn ctrl_c_leaves_shared_daemon_alive_and_open_failure_is_nonfatal() {
         .unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || tx.send(child.wait().unwrap()).unwrap());
-    let exit = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    let exit = rx.recv_timeout(wait::watchdog_secs(10)).unwrap();
     assert!(exit.success(), "Web frontend terminated: {exit:?}");
     assert!(
         client

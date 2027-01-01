@@ -1,3 +1,4 @@
+import { watchdogMs } from '../../packages/client/test/watchdog.ts';
 import { test, expect, type TestInfo } from '@playwright/test';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync } from 'node:fs';
@@ -82,11 +83,11 @@ test.beforeAll(async ({ browser }, testInfo) => {
       OPENROUTER_API_KEY: 'DO-NOT-EXPOSE-THIS-SECRET',
     };
     for (const dir of [a, b])
-      execFileSync(binary, ['index', dir], { env, timeout: 60000, stdio: 'pipe' });
+      execFileSync(binary, ['index', dir], { env, timeout: watchdogMs(60000), stdio: 'pipe' });
     child = spawn(binary, ['web'], { cwd: a, env, stdio: ['ignore', 'pipe', 'pipe'] });
     const launch = await new Promise<string>((resolve, reject) => {
       let output = '';
-      const timer = setTimeout(() => reject(new Error('Web startup watchdog')), 30000);
+      const timer = setTimeout(() => reject(new Error('Web startup watchdog')), watchdogMs(30000));
       child.stdout!.on('data', (chunk) => {
         output += chunk;
         const found = output.match(/http:\/\/127\.0\.0\.1:\d+\/#bootstrap=[a-f0-9]+/);
@@ -131,7 +132,7 @@ test.afterAll(() => {
   child?.kill('SIGINT');
   if (env)
     try {
-      execFileSync(binary, ['daemon', 'stop'], { env, timeout: 10000 });
+      execFileSync(binary, ['daemon', 'stop'], { env, timeout: watchdogMs(10000) });
     } catch {}
   daemonChild?.kill();
   if (root) rmSync(root, { recursive: true, force: true });
@@ -351,7 +352,7 @@ test('daemon loss and recovery are visible; polling never retries searches', asy
   page.on('request', (r) => {
     if (r.url().endsWith('/search')) searches++;
   });
-  execFileSync(binary, ['daemon', 'stop'], { env, timeout: 10000 });
+  execFileSync(binary, ['daemon', 'stop'], { env, timeout: watchdogMs(10000) });
   await expect(
     page.locator('.connection').filter({ hasText: 'Disconnected · last known data' }),
   ).toBeVisible();

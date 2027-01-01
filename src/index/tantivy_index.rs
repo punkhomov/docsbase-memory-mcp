@@ -1135,7 +1135,9 @@ mod tests {
                 let guarded = released.lock().unwrap();
                 drop(
                     ready
-                        .wait_timeout_while(guarded, Duration::from_secs(10), |value| !*value)
+                        .wait_timeout_while(guarded, crate::test_wait::watchdog_secs(10), |value| {
+                            !*value
+                        })
                         .unwrap(),
                 );
                 self.tokenizer.token_stream(text)
@@ -1176,8 +1178,8 @@ mod tests {
         writer
             .add_document(tantivy::doc!(text => "second probe"))
             .unwrap();
-        let first = workers.recv_timeout(Duration::from_secs(5));
-        let second = workers.recv_timeout(Duration::from_secs(5));
+        let first = workers.recv_timeout(crate::test_wait::watchdog_secs(5));
+        let second = workers.recv_timeout(crate::test_wait::watchdog_secs(5));
         *release.0.lock().unwrap() = true;
         release.1.notify_all();
         assert_ne!(first.unwrap(), second.unwrap());

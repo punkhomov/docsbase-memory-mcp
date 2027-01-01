@@ -1,5 +1,8 @@
 #![cfg(feature = "hybrid-remote")]
 
+#[path = "support/wait.rs"]
+mod wait;
+
 use docsbase_memory::hybrid::openrouter::ReqwestTransport;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -157,7 +160,7 @@ async fn final_attempt_returns_without_waiting_for_backoff() {
     let call = call();
     let req = request();
     // An admitted error codec may suspend; the final retry must not sleep.
-    let error = tokio::time::timeout(Duration::from_secs(5), execution.post(&call, &req))
+    let error = tokio::time::timeout(wait::watchdog_secs(5), execution.post(&call, &req))
         .await
         .unwrap()
         .unwrap_err();
@@ -355,7 +358,7 @@ async fn response_cap_checks_actual_body_before_retaining_excess() {
         headers: vec![],
         body: "{}".into(),
     };
-    let error = AsyncTransport::post_json(&transport, &req, Duration::from_secs(5))
+    let error = AsyncTransport::post_json(&transport, &req, wait::watchdog_secs(5))
         .await
         .unwrap_err();
     assert!(matches!(
@@ -555,7 +558,7 @@ fn queued_cpu_work_is_skipped(shutdown: bool) {
         release.send(()).unwrap();
         occupied.await.unwrap();
         tokio::time::timeout(
-            Duration::from_secs(5),
+            wait::watchdog_secs(5),
             execution.drain(Duration::from_millis(1)),
         )
         .await

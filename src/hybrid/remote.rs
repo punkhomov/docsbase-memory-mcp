@@ -976,7 +976,7 @@ mod tests {
         .await;
         assert_eq!(execution.snapshot().pending, 1);
         assert_expired(
-            tokio::time::timeout(Duration::from_secs(5), work)
+            tokio::time::timeout(crate::test_wait::watchdog_secs(5), work)
                 .await
                 .unwrap(),
             &expiring,
@@ -1025,7 +1025,7 @@ mod tests {
         .await;
         assert_eq!(transport.0.lock().unwrap().len(), 1);
         assert_expired(
-            tokio::time::timeout(Duration::from_secs(5), work)
+            tokio::time::timeout(crate::test_wait::watchdog_secs(5), work)
                 .await
                 .unwrap(),
             &expiring,
@@ -1063,7 +1063,7 @@ mod tests {
             if cancel {
                 expiring.operation().cancellation().cancel();
             }
-            let result = tokio::time::timeout(Duration::from_secs(5), work)
+            let result = tokio::time::timeout(crate::test_wait::watchdog_secs(5), work)
                 .await
                 .unwrap();
             if cancel {

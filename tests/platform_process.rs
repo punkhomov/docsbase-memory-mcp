@@ -1,5 +1,9 @@
 //! Process/signals/permissions seam contract (ADR-9/10, T35/T40).
 
+#[cfg(unix)]
+#[path = "support/wait.rs"]
+mod wait;
+
 use std::fs;
 
 use tempfile::TempDir;
@@ -48,7 +52,7 @@ fn alive_rejects_zombie_without_reap() {
         .expect("spawn sleep");
     let pid = child.id();
     child.kill().expect("kill");
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + wait::watchdog_secs(5);
     while process::process_alive(pid) {
         assert!(
             Instant::now() < deadline,

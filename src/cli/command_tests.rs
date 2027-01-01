@@ -3,7 +3,7 @@ use crate::hybrid::work::Cancellation;
 use std::io::{BufRead, Read, Write};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 fn child(name: &str, ranking: &str) -> Option<std::process::Output> {
     const CHILD: &str = "DOCSBASE_B3_COMMAND_CHILD";
@@ -43,7 +43,7 @@ fn child(name: &str, ranking: &str) -> Option<std::process::Output> {
 }
 fn read_request(socket: &std::net::TcpStream) -> Option<serde_json::Value> {
     socket
-        .set_read_timeout(Some(Duration::from_secs(10)))
+        .set_read_timeout(Some(crate::test_wait::watchdog_secs(10)))
         .unwrap();
     let mut reader = std::io::BufReader::new(socket.try_clone().unwrap());
     let mut line = String::new();
@@ -539,7 +539,9 @@ fn direct_command_error_and_unwind_wait_for_actual_native_terminal_retirement() 
             let (socket, _) = listener.accept().unwrap();
             let request = read_request(&socket);
             http_entered.cancel();
-            http_proceed.recv_timeout(Duration::from_secs(10)).unwrap();
+            http_proceed
+                .recv_timeout(crate::test_wait::watchdog_secs(10))
+                .unwrap();
             request
         });
         let (native_entered, native_start) = std::sync::mpsc::channel();
@@ -559,7 +561,7 @@ fn direct_command_error_and_unwind_wait_for_actual_native_terminal_retirement() 
                             proceed
                                 .lock()
                                 .unwrap()
-                                .recv_timeout(Duration::from_secs(10))
+                                .recv_timeout(crate::test_wait::watchdog_secs(10))
                                 .unwrap();
                         }
                     }));
@@ -578,10 +580,10 @@ fn direct_command_error_and_unwind_wait_for_actual_native_terminal_retirement() 
                 .send(result.map_err(|error| error.inner_message().clone()))
                 .unwrap();
         });
-        let reached = native_start.recv_timeout(Duration::from_secs(5));
+        let reached = native_start.recv_timeout(crate::test_wait::watchdog_secs(5));
         let blocked = matches!(done.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty));
         let _ = release.send(());
-        let result = done.recv_timeout(Duration::from_secs(5));
+        let result = done.recv_timeout(crate::test_wait::watchdog_secs(5));
         let _ = http_release.send(());
         let request = server.join().unwrap();
         command.join().unwrap();

@@ -19,8 +19,12 @@ use docsbase_memory::ipc::protocol::{PROTOCOL_VERSION, build_id};
 use docsbase_memory::mcp::tools::LONG_TIMEOUT;
 use docsbase_memory::platform;
 
+#[path = "support/daemon_client.rs"]
+mod daemon_client;
 #[path = "support/transport.rs"]
 mod test_transport;
+#[path = "support/wait.rs"]
+mod wait;
 
 struct Env {
     transport: test_transport::TestTransport,
@@ -88,7 +92,7 @@ impl Env {
             let _ = previous.wait();
         }
         assert!(
-            wait_until(Duration::from_secs(10), || platform::exists(
+            wait::until(Duration::from_secs(10), || platform::exists(
                 &platform::daemon_endpoint(self.cache())
             )),
             "socket must appear"
@@ -101,13 +105,7 @@ impl Env {
     }
 
     fn client(&self) -> Client {
-        for _ in 0..100 {
-            if let Some(client) = Client::connect(&self.transport, self.cache()) {
-                return client;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        panic!("daemon not connectable");
+        daemon_client::wait_for_client(&self.transport, self.cache())
     }
 
     fn index_project(client: &mut Client, path: &Path) -> Value {
@@ -148,19 +146,8 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) {
     fs::write(path, bytes).expect("write file");
 }
 
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if condition() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-    false
-}
-
 fn wait_job_done(client: &mut Client, job_id: i64) -> Value {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + wait::watchdog_secs(30);
     loop {
         let value = client
             .call_tool("sync_status", json!({ "job_id": job_id }))
@@ -674,7 +661,7 @@ fn watcher_refreshes_search() {
         "README.md",
         b"# Guide\n\ninstaller prose about gizmos.\n",
     );
-    let deadline = Instant::now() + Duration::from_secs(6);
+    let deadline = Instant::now() + wait::watchdog_secs(6);
     loop {
         // A batch that dies mid-commit takes the index offline for reads
         // until the retried batch rebuilds it ("needs to be rebuilt", T27);
@@ -720,7 +707,7 @@ fn watcher_retries_transient_batch_failure() {
         "README.md",
         b"# Guide\n\ninstaller prose about sprockets.\n",
     );
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + wait::watchdog_secs(15);
     loop {
         // A retry can expose a pending SQL update or the rebuild marker
         // (T27); only those explicit project transitions may interrupt polling.
@@ -775,7 +762,7 @@ fn watcher_recovers_from_a_commit_failure() {
         "README.md",
         b"# Guide\n\ninstaller prose about sprockets.\n",
     );
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + wait::watchdog_secs(15);
     loop {
         // A failed commit can leave a legacy rebuild marker or a pending
         // catalog revision. The retry must restore searchable data.
@@ -842,7 +829,7 @@ transient_backoff_ms = 1
         "README.md",
         b"# Guide\n\ninstaller prose about sprockets.\n",
     );
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + wait::watchdog_secs(20);
     loop {
         let status = bound.call_tool("status", json!({})).expect("status");
         let entry = &status["projects"][0];
@@ -942,7 +929,7 @@ fn watcher_stops_when_root_disappears_and_restarts() {
     let project_id = status["projects"][0]["id"].as_i64().expect("id");
 
     std::fs::remove_dir_all(env.root()).expect("remove root");
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + wait::watchdog_secs(10);
     let mut stopped = false;
     while Instant::now() < deadline {
         let status = client.call_tool("status", json!({})).expect("status");
@@ -960,7 +947,7 @@ fn watcher_stops_when_root_disappears_and_restarts() {
     client
         .call_tool("sync_start", json!({ "project_id": project_id }))
         .expect("sync_start");
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + wait::watchdog_secs(10);
     let mut restarted = false;
     while Instant::now() < deadline {
         let status = client.call_tool("status", json!({})).expect("status");
@@ -1002,7 +989,7 @@ fn watcher_restarts_after_missing_root_returns() {
     client
         .call_tool("sync_start", json!({ "project_id": project_id }))
         .expect("sync_start");
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + wait::watchdog_secs(10);
     let mut restarted = false;
     while Instant::now() < deadline {
         let status = client.call_tool("status", json!({})).expect("status");

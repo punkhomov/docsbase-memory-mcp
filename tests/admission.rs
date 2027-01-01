@@ -1,9 +1,12 @@
+#[path = "support/wait.rs"]
+mod wait;
+
 use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use docsbase_memory::daemon::admission::Lease;
 use docsbase_memory::daemon::lifecycle::{ensure_daemon_with, stop_daemon};
@@ -62,17 +65,6 @@ impl Env {
 
 fn daemon_bin() -> PathBuf {
     assert_cmd::cargo::cargo_bin!("docsbase").to_path_buf()
-}
-
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if condition() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-    false
 }
 
 #[test]
@@ -181,7 +173,7 @@ fn lock_recovered_after_kill() {
         .spawn()
         .expect("spawn daemon");
     assert!(
-        wait_until(Duration::from_secs(10), || {
+        wait::until(Duration::from_secs(10), || {
             platform::exists(&platform::daemon_endpoint(env.cache())) && state_file.exists()
         }),
         "socket must appear"

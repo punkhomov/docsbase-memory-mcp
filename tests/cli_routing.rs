@@ -11,6 +11,8 @@ use tempfile::TempDir;
 
 #[path = "support/transport.rs"]
 mod test_transport;
+#[path = "support/wait.rs"]
+mod wait;
 
 struct Env {
     transport: test_transport::TestTransport,
@@ -180,13 +182,13 @@ fn cli_status_applies_the_configured_blocking_io_timeout() {
     };
     let peer = thread::spawn(move || {
         runtime.block_on(async {
-            let stream = tokio::time::timeout(SYNC_PEER_WATCHDOG, listener.accept())
+            let stream = tokio::time::timeout(sync_peer_watchdog(), listener.accept())
                 .await
                 .expect("client should connect")
                 .unwrap();
             let mut reader = tokio::io::BufReader::new(stream);
             let mut hello = String::new();
-            tokio::time::timeout(SYNC_PEER_WATCHDOG, reader.read_line(&mut hello))
+            tokio::time::timeout(sync_peer_watchdog(), reader.read_line(&mut hello))
                 .await
                 .expect("client should send Hello")
                 .unwrap();
@@ -204,7 +206,7 @@ fn cli_status_applies_the_configured_blocking_io_timeout() {
     let output = env
         .cmd()
         .arg("status")
-        .timeout(SYNC_PEER_WATCHDOG)
+        .timeout(sync_peer_watchdog())
         .output()
         .unwrap();
     let closed = peer.join().unwrap();
@@ -276,7 +278,9 @@ fn falls_back_when_dead() {
 }
 
 // Failure bounds for this fixture and its child, not product latency contracts.
-const SYNC_PEER_WATCHDOG: Duration = Duration::from_secs(10);
+fn sync_peer_watchdog() -> Duration {
+    wait::watchdog_secs(10)
+}
 
 struct SyncListener(platform::Listener);
 impl SyncListener {
@@ -344,7 +348,7 @@ struct SyncPeer {
 
 impl SyncPeer {
     fn new(cache: &Path) -> Self {
-        Self::with_watchdog(cache, SYNC_PEER_WATCHDOG)
+        Self::with_watchdog(cache, sync_peer_watchdog())
     }
 
     fn with_watchdog(cache: &Path, watchdog: Duration) -> Self {
@@ -539,7 +543,7 @@ fn with_sync_peer(
 
 fn sync_through_peer(env: &Env, target: Option<&Path>) -> (std::process::Output, SyncTrace) {
     let mut command = env.cmd();
-    command.arg("sync").timeout(SYNC_PEER_WATCHDOG);
+    command.arg("sync").timeout(sync_peer_watchdog());
     if let Some(target) = target {
         command.arg(target);
     }
@@ -581,7 +585,7 @@ fn sync_peer_joins_when_command_finishes_without_connecting() {
     let (output, trace) = with_sync_peer(env.cache.path(), || {
         env.cmd()
             .arg("--version")
-            .timeout(SYNC_PEER_WATCHDOG)
+            .timeout(sync_peer_watchdog())
             .output()
     });
     assert!(output.expect("early exit").status.success());
@@ -612,7 +616,7 @@ fn sync_peer_cancels_native_clients_without_a_complete_frame() {
                     .expect("connect held client");
             client.write_all(prefix).await.expect("partial frame");
             peer.accepted
-                .recv_timeout(SYNC_PEER_WATCHDOG)
+                .recv_timeout(sync_peer_watchdog())
                 .expect("client accepted");
             let trace = peer.finish();
             // Keep the client alive through join: neither EOF nor pipe timeout
@@ -642,13 +646,17 @@ fn connected_v2_index_keeps_a_bound_connection_while_polling() {
     );
     let peer = SyncPeer::with_policy(
         env.cache.path(),
-        SYNC_PEER_WATCHDOG,
+        sync_peer_watchdog(),
         SyncPolicy {
             config_v2: true,
             ..SyncPolicy::default()
         },
     );
-    let result = env.cmd().arg("index").timeout(SYNC_PEER_WATCHDOG).output();
+    let result = env
+        .cmd()
+        .arg("index")
+        .timeout(sync_peer_watchdog())
+        .output();
     let trace = peer.finish();
     let output = result.unwrap();
     assert!(output.status.success(), "{output:?} {trace:?}");
@@ -706,7 +714,7 @@ fn sync_rejects_missing_explicit_target_before_daemon_or_direct_work() {
         .cmd()
         .arg("sync")
         .arg(&target)
-        .timeout(Duration::from_secs(10))
+        .timeout(wait::watchdog_secs(10))
         .output()
         .expect("sync process");
     let connected = match listener.accept() {
@@ -866,7 +874,7 @@ fn unavailable_global_website_never_direct_syncs_or_reads_direct_status() {
         let output = env
             .cmd()
             .arg(command)
-            .timeout(SYNC_PEER_WATCHDOG)
+            .timeout(sync_peer_watchdog())
             .output()
             .unwrap();
         assert!(
@@ -888,12 +896,12 @@ fn unavailable_global_website_never_direct_syncs_or_reads_direct_status() {
 }
 
 fn website_sync(env: &Env, policy: SyncPolicy) -> (std::process::Output, SyncTrace) {
-    let peer = SyncPeer::with_policy(env.cache.path(), SYNC_PEER_WATCHDOG, policy);
+    let peer = SyncPeer::with_policy(env.cache.path(), sync_peer_watchdog(), policy);
     let output = env
         .cmd()
         .arg("sync")
         .arg(env.root.path())
-        .timeout(SYNC_PEER_WATCHDOG)
+        .timeout(sync_peer_watchdog())
         .output();
     let trace = peer.finish();
     (output.unwrap(), trace)

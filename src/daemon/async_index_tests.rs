@@ -1,6 +1,7 @@
 //! Actual index dispatch/provider gates for resumable background work.
 use super::*;
 use crate::hybrid::remote::{AsyncEmbedder, RemoteCall, StageFuture};
+use crate::test_wait::watchdog_secs;
 use crate::vector_cache::Embedder;
 
 struct DocumentGate {
@@ -190,7 +191,7 @@ fn explicit_v2_index_rejects_an_active_sync_at_each_boundary() {
 
     let operation = crate::search::operation::SearchOperation::with_timeout(
         Instant::now(),
-        std::time::Duration::from_secs(5),
+        watchdog_secs(5),
         crate::hybrid::work::Cancellation::new(),
     )
     .unwrap();
@@ -259,22 +260,22 @@ fn held_document_embedding_releases_actual_control_dispatch() {
         let indexing = tokio::spawn(async move {
             call_tool(&shared, Some(session), "index_project", json!({})).await
         });
-        tokio::time::timeout(Duration::from_secs(5), provider.entered.acquire())
+        tokio::time::timeout(watchdog_secs(5), provider.entered.acquire())
             .await
             .unwrap()
             .unwrap()
             .forget();
         let independent = tokio::time::timeout(
-            Duration::from_secs(5),
+            watchdog_secs(5),
             call_tool(&fixture.shared, Some(session), "list_projects", json!({})),
         )
         .await;
         let physical = tokio::time::timeout(
-            Duration::from_secs(5),
+            watchdog_secs(5),
             fixture.shared.workers.background(
                 &crate::search::operation::SearchOperation::with_timeout(
                     Instant::now(),
-                    Duration::from_secs(5),
+                    watchdog_secs(5),
                     crate::hybrid::work::Cancellation::new(),
                 )
                 .unwrap(),
@@ -407,7 +408,7 @@ async fn catalog_index_waiting_for_provider(
     let mut indexing =
         tokio::spawn(async move { call_tool(&owner, None, "index_project", args).await });
     tokio::select! {
-        entered = tokio::time::timeout(Duration::from_secs(5), provider.entered.acquire()) => entered.unwrap().unwrap().forget(),
+        entered = tokio::time::timeout(watchdog_secs(5), provider.entered.acquire()) => entered.unwrap().unwrap().forget(),
         result = &mut indexing => panic!("catalog job finished before embedding: {result:?}"),
     }
     indexing
@@ -1108,10 +1109,10 @@ fn catalog_index_reuse_refuses_an_event_after_the_source_survey() {
         let before_commit = std::thread::spawn(move || {
             let _lease = slot.preparation.write().unwrap();
             entered.send(()).unwrap();
-            survey_done.recv_timeout(Duration::from_secs(10)).unwrap();
+            survey_done.recv_timeout(watchdog_secs(10)).unwrap();
             owner.deliver_test_path(project.id, path);
         });
-        ready.recv_timeout(Duration::from_secs(10)).unwrap();
+        ready.recv_timeout(watchdog_secs(10)).unwrap();
         let result = call_tool(&shared, None, "index_project", args).await;
         before_commit.join().unwrap();
         let error = result.unwrap_err();
@@ -1172,7 +1173,7 @@ fn catalog_hybrid_watcher_publishes_only_after_valid_embedding() {
         };
         let mut failed = watch();
         tokio::select! {
-            entered = tokio::time::timeout(Duration::from_secs(5), provider.entered.acquire()) => entered.unwrap().unwrap().forget(),
+            entered = tokio::time::timeout(watchdog_secs(5), provider.entered.acquire()) => entered.unwrap().unwrap().forget(),
             result = &mut failed => panic!("watcher returned before preparing its vectors: {result:?}"),
         }
         assert_eq!(selected_catalog_hits(&shared, &project, "oldwatchproofwidget"), 1);
@@ -1195,7 +1196,7 @@ fn catalog_hybrid_watcher_publishes_only_after_valid_embedding() {
         std::fs::write(&duplicate, "newwatchproofwidget").unwrap();
         let operation = shared.watch_operation().unwrap();
         let duplicate = catalog_test_watch_paths(&shared, duplicate, &operation);
-        let stats = tokio::time::timeout(Duration::from_secs(5), shared.run_watch_batch(
+        let stats = tokio::time::timeout(watchdog_secs(5), shared.run_watch_batch(
             project, watch_runtime.clone(), duplicate, operation, shared.watch_activity(),
         )).await.unwrap().unwrap();
         assert_eq!(stats.docs, 1);
@@ -1610,7 +1611,7 @@ fn catalog_index_and_detached_sync_warm_the_published_ann() {
             .unwrap();
         let wait_for_background = || async {
             tokio::time::timeout(
-                Duration::from_secs(8),
+                watchdog_secs(8),
                 shared
                     .activity
                     .drain(Duration::from_millis(policy.drain_poll_ms)),
@@ -1619,7 +1620,7 @@ fn catalog_index_and_detached_sync_warm_the_published_ann() {
             .unwrap();
         };
 
-        let reply = tokio::time::timeout(Duration::from_secs(8), call_tool(
+        let reply = tokio::time::timeout(watchdog_secs(8), call_tool(
             &shared, Some(session), "index_project", json!({"path": root.path()}),
         )).await;
         let warm_active = shared.activity.counter.load(Ordering::SeqCst) > 0;
@@ -1978,7 +1979,7 @@ fn catalog_index_capacity_failure_preserves_selected_vectors() {
 
         provider.release.add_permits(2);
         let failure = tokio::time::timeout(
-            Duration::from_secs(5),
+            watchdog_secs(5),
             call_tool(&shared, None, "index_project", args),
         )
         .await
@@ -2106,7 +2107,7 @@ fn catalog_sync_embeds_before_publication_and_reuses_valid_batches_on_retry() {
         let indexing = catalog_index_waiting_for_provider(&shared, &args, &provider).await;
         let operation = crate::search::operation::SearchOperation::with_timeout(
             Instant::now(),
-            Duration::from_secs(5),
+            watchdog_secs(5),
             crate::hybrid::work::Cancellation::new(),
         )
         .unwrap();
@@ -2126,7 +2127,7 @@ fn catalog_sync_embeds_before_publication_and_reuses_valid_batches_on_retry() {
             "provider must not hold the active pair's writer lease"
         );
         assert_eq!((old_hit, new_hit), (1, 0));
-        tokio::time::timeout(Duration::from_secs(5), provider.entered.acquire())
+        tokio::time::timeout(watchdog_secs(5), provider.entered.acquire())
             .await
             .unwrap()
             .unwrap()
@@ -2166,7 +2167,7 @@ fn catalog_sync_embeds_before_publication_and_reuses_valid_batches_on_retry() {
                 .unwrap();
         }
         provider.release.add_permits(1);
-        let error = tokio::time::timeout(Duration::from_secs(5), retry)
+        let error = tokio::time::timeout(watchdog_secs(5), retry)
             .await
             .unwrap()
             .unwrap()
@@ -2191,7 +2192,7 @@ fn catalog_sync_embeds_before_publication_and_reuses_valid_batches_on_retry() {
 
         provider.release.add_permits(1);
         tokio::time::timeout(
-            Duration::from_secs(5),
+            watchdog_secs(5),
             call_tool(&shared, None, "index_project", args),
         )
         .await
@@ -2236,7 +2237,7 @@ fn detached_sync_acknowledges_own_job_and_deduplicates_while_provider_is_held() 
         )
         .await
         .unwrap();
-        tokio::time::timeout(Duration::from_secs(5), provider.entered.acquire())
+        tokio::time::timeout(watchdog_secs(5), provider.entered.acquire())
             .await
             .unwrap()
             .unwrap()
@@ -2388,7 +2389,7 @@ fn cancellation_transfers_native_index_after_shutdown_and_keeps_ingress_until_te
                 proceed
                     .lock()
                     .unwrap()
-                    .recv_timeout(Duration::from_secs(5))
+                    .recv_timeout(watchdog_secs(5))
                     .unwrap();
             }
         }
@@ -2421,7 +2422,7 @@ fn cancellation_transfers_native_index_after_shutdown_and_keeps_ingress_until_te
             )
             .await
         });
-        tokio::time::timeout(Duration::from_secs(5), provider.entered.acquire())
+        tokio::time::timeout(watchdog_secs(5), provider.entered.acquire())
             .await
             .unwrap()
             .unwrap()
@@ -2429,7 +2430,7 @@ fn cancellation_transfers_native_index_after_shutdown_and_keeps_ingress_until_te
         fixture.shared.workers.shutdown();
         request.abort();
         let _ = request.await;
-        tokio::time::timeout(Duration::from_secs(5), retiring.acquire())
+        tokio::time::timeout(watchdog_secs(5), retiring.acquire())
             .await
             .unwrap()
             .unwrap()
@@ -2452,7 +2453,7 @@ fn cancellation_transfers_native_index_after_shutdown_and_keeps_ingress_until_te
         // This executes on the only Tokio worker while the native finalizer is gated.
         tokio::task::yield_now().await;
         drop(release);
-        tokio::time::timeout(Duration::from_secs(5), retired.recv())
+        tokio::time::timeout(watchdog_secs(5), retired.recv())
             .await
             .unwrap()
             .unwrap();
@@ -2568,7 +2569,7 @@ impl crate::hybrid::remote::AsyncTransport for NoNetwork {
 #[test]
 #[allow(clippy::too_many_lines)] // One ordered real-resource cancellation/retirement proof.
 fn abandoned_actual_document_codec_holds_native_retirement_until_physical_finish_or_unwind() {
-    const PHASE_WATCHDOG: Duration = Duration::from_mins(1);
+    let phase_watchdog = watchdog_secs(60);
 
     for unwind in [false, true] {
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -2607,7 +2608,7 @@ fn abandoned_actual_document_codec_holds_native_retirement_until_physical_finish
                 proceed
                     .lock()
                     .unwrap()
-                    .recv_timeout(PHASE_WATCHDOG)
+                    .recv_timeout(phase_watchdog)
                     .unwrap();
                 assert!(!unwind, "controlled real document codec unwind");
             }));
@@ -2664,7 +2665,7 @@ fn abandoned_actual_document_codec_holds_native_retirement_until_physical_finish
                 result = &mut request => {
                     panic!("index request ended before document codec admission: {result:?}");
                 }
-                entered = tokio::time::timeout(PHASE_WATCHDOG, entered.acquire()) => {
+                entered = tokio::time::timeout(phase_watchdog, entered.acquire()) => {
                     entered.expect("document codec admission").unwrap().forget();
                 }
             }
@@ -2725,7 +2726,7 @@ fn outer_root_unwind_cancels_real_held_job_and_drains_native_state_before_runtim
             drop(tokio::spawn(async move {
                 let _ = call_tool(&shared, Some(session), "index_project", json!({})).await;
             }));
-            tokio::time::timeout(Duration::from_secs(5), held.entered.acquire())
+            tokio::time::timeout(watchdog_secs(5), held.entered.acquire())
                 .await
                 .unwrap()
                 .unwrap()
@@ -2993,19 +2994,19 @@ fn captured_ttl_and_exact_ann_handoff_isolate_later_job_from_old_worker_cleanup(
         let before=i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()).unwrap();
         let shared=fixture.shared.clone();let session=fixture.session;
         let first=tokio::spawn(async move {call_tool(&shared,Some(session),"index_project",json!({})).await});
-        tokio::time::timeout(Duration::from_secs(5),provider.entered.acquire()).await.unwrap().unwrap().forget();
+        tokio::time::timeout(watchdog_secs(5),provider.entered.acquire()).await.unwrap().unwrap().forget();
         let pins=||->Vec<(i64,i64)>{let conn=rusqlite::Connection::open(fixture.shared.cache.join(crate::vector_cache::VECTOR_DB_FILE)).unwrap();let mut statement=conn.prepare("SELECT lease_id,MAX(expires_at) FROM vector_cache_leases WHERE lease_id<0 AND lease_id<>?1 GROUP BY lease_id ORDER BY lease_id").unwrap();statement.query_map([i64::MIN],|r|Ok((r.get(0)?,r.get(1)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap()};
         let after=i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()).unwrap();
         let initial=pins();assert_eq!(initial.len(),1);assert_eq!(initial[0].0,-1);assert!((before+123..=after+123).contains(&initial[0].1),"TTL must come from captured DenseSpec");
         provider.release.add_permits(1);assert_eq!(first.await.unwrap().unwrap()["state"],"done");
         assert_eq!(pins().iter().map(|row|row.0).collect::<Vec<_>>(),vec![-1],"completed job moved authority into physically retained ANN worker");
-        tokio::time::timeout(Duration::from_secs(5), terminal_finished).await.unwrap().unwrap();
+        tokio::time::timeout(watchdog_secs(5), terminal_finished).await.unwrap().unwrap();
         let ann_retained_activity = fixture.shared.activity.counter.load(Ordering::SeqCst);
 
         std::fs::write(fixture.project.canonical_root.join("guide.md"),"# Second owner\n\nsecond job new chunk\n").unwrap();
         let shared=fixture.shared.clone();let session=fixture.session;
         let second=tokio::spawn(async move {call_tool(&shared,Some(session),"index_project",json!({})).await});
-        tokio::time::timeout(Duration::from_secs(5),provider.entered.acquire()).await.unwrap().unwrap().forget();
+        tokio::time::timeout(watchdog_secs(5),provider.entered.acquire()).await.unwrap().unwrap().forget();
         assert_eq!(pins().iter().map(|row|row.0).collect::<Vec<_>>(),vec![-2,-1]);
         let join=fixture.shared.dense.snapshot();let call=crate::search::operation::SearchOperation::with_timeout(Instant::now(),Duration::from_secs(60),crate::hybrid::work::Cancellation::new()).unwrap();
         let permit=fixture.shared.workers.background(&call).await.unwrap();
@@ -3063,7 +3064,7 @@ fn terminal_ann_follower_releases_revision_and_project_read_leases_before_waitin
         fixture.shared.activate_jobs(service).unwrap();
         let (selected,started)=tokio::sync::oneshot::channel();let selected=Mutex::new(Some(selected));
         let (release,proceed)=std::sync::mpsc::channel();let proceed=Mutex::new(proceed);
-        fixture.shared.dense.observe_cold_start(Arc::new(move || {selected.lock().unwrap().take().unwrap().send(()).unwrap();proceed.lock().unwrap().recv_timeout(Duration::from_secs(5)).unwrap();}));
+        fixture.shared.dense.observe_cold_start(Arc::new(move || {selected.lock().unwrap().take().unwrap().send(()).unwrap();proceed.lock().unwrap().recv_timeout(watchdog_secs(5)).unwrap();}));
         let (joined,joins)=std::sync::mpsc::channel();fixture.shared.dense.observe_cold_joins(joined);
         let (config,_)=fixture.shared.project_runtime(&fixture.project).unwrap();
         let slot=fixture.shared.project_slot(fixture.project.id);
@@ -3074,8 +3075,8 @@ fn terminal_ann_follower_releases_revision_and_project_read_leases_before_waitin
         let release=ReleaseOnDrop(Some(release));started.await.unwrap();
         let shared=fixture.shared.clone();let session=fixture.session;
         let index=tokio::spawn(async move {call_tool(&shared,Some(session),"index_project",json!({})).await});
-        tokio::time::timeout(Duration::from_secs(5),provider.entered.acquire()).await.unwrap().unwrap().forget();provider.release.add_permits(1);
-        tokio::task::spawn_blocking(move || {joins.recv_timeout(Duration::from_secs(5)).unwrap();joins.recv_timeout(Duration::from_secs(5)).unwrap();}).await.unwrap();
+        tokio::time::timeout(watchdog_secs(5),provider.entered.acquire()).await.unwrap().unwrap().forget();provider.release.add_permits(1);
+        tokio::task::spawn_blocking(move || {joins.recv_timeout(watchdog_secs(5)).unwrap();joins.recv_timeout(watchdog_secs(5)).unwrap();}).await.unwrap();
         let revision_free=slot.preparation.try_write().is_ok();
         let native_writer_free=lifecycle::with_writer_lease(&fixture.shared.cache,id,||Ok(())).is_ok();
         // Always let the elected leader and actual terminal follower retire before assertions.
@@ -3426,7 +3427,7 @@ async fn assert_catalog_refill_rejects_a_late_vector(
     )
     .await
     .unwrap();
-    tokio::time::timeout(Duration::from_secs(8), wire.entered.acquire())
+    tokio::time::timeout(watchdog_secs(8), wire.entered.acquire())
         .await
         .unwrap()
         .unwrap()
@@ -3592,7 +3593,7 @@ async fn assert_configured_catalog_hybrid_routes(
 }
 
 async fn wait_for_catalog_revision(shared: &Arc<Shared>, session: u64, revision: i64) {
-    tokio::time::timeout(Duration::from_secs(12), async {
+    tokio::time::timeout(watchdog_secs(12), async {
         loop {
             let status = call_tool(shared, Some(session), "status", json!({})).await;
             if status.is_ok_and(|status| status["projects"][0]["index_generation"] == revision) {
@@ -3720,22 +3721,19 @@ fn actual_background_remote_factory_is_async_and_held_http_releases_cpu() {
         let index = tokio::spawn(async move {
             call_tool(&owner, Some(session), "index_project", json!({})).await
         });
-        tokio::time::timeout(Duration::from_secs(5), wire.entered.acquire())
+        tokio::time::timeout(watchdog_secs(5), wire.entered.acquire())
             .await
             .unwrap()
             .unwrap()
             .forget();
         let call = crate::search::operation::SearchOperation::with_timeout(
             Instant::now(),
-            Duration::from_secs(5),
+            watchdog_secs(5),
             crate::hybrid::work::Cancellation::new(),
         )
         .unwrap();
-        let physical = tokio::time::timeout(
-            Duration::from_secs(5),
-            fixture.shared.workers.background(&call),
-        )
-        .await;
+        let physical =
+            tokio::time::timeout(watchdog_secs(5), fixture.shared.workers.background(&call)).await;
         let control = call_tool(&fixture.shared, Some(session), "list_projects", json!({})).await;
         let cpu_free = physical.as_ref().is_ok_and(std::result::Result::is_ok);
         drop(physical);
@@ -3773,15 +3771,15 @@ fn actual_watcher_held_remote_uses_async_consumer_and_coalesces_repeated_changes
         assert!(fixture.shared.ensure_watcher(&fixture.project).unwrap());
         let path=fixture.project.canonical_root.join("guide.md");
         std::fs::write(&path,"# Watch\n\nwatcherfirst\n").unwrap();
-        tokio::time::timeout(Duration::from_secs(10),provider.entered.acquire()).await.unwrap().unwrap().forget();
+        tokio::time::timeout(watchdog_secs(10),provider.entered.acquire()).await.unwrap().unwrap().forget();
         let synchronous_while_held=provider.synchronous.load(Ordering::SeqCst);
         let control=fixture.shared.workers.control().await.unwrap();drop(control);
         for index in 0..16 {std::fs::write(&path,format!("# Watch\n\nwatcherlatest {index}\n")).unwrap();}
         provider.release.add_permits(1);
-        tokio::time::timeout(Duration::from_secs(10),provider.entered.acquire()).await.unwrap().unwrap().forget();
+        tokio::time::timeout(watchdog_secs(10),provider.entered.acquire()).await.unwrap().unwrap().forget();
         provider.release.add_permits(32);
         let source_hash=blake3::hash(b"# Watch\n\nwatcherlatest 15\n").to_hex().to_string();
-        tokio::time::timeout(Duration::from_secs(10),async {
+        tokio::time::timeout(watchdog_secs(10),async {
             loop {
                 let current:Option<String>=fixture.shared.db().connection().query_row("SELECT content_hash FROM docs WHERE project_id=?1 AND rel_path='guide.md'",[fixture.project.id],|row|row.get(0)).ok();
                 if current.as_deref()==Some(source_hash.as_str()) && lifecycle::with_writer_lease(&fixture.shared.cache,fixture.project.id,||Ok(())).is_ok() {break;}
@@ -3843,10 +3841,10 @@ fn automatic_registration_and_backfill_use_configured_async_factory() {
                 result=wire.entered.acquire() => {result.unwrap().forget();true},
                 result=&mut registration => {
                     let result=result.unwrap();let success=result.is_ok();completed=Some(result);
-                    if success {tokio::time::timeout(Duration::from_secs(10),wire.entered.acquire()).await.unwrap().unwrap().forget();true} else {false}
+                    if success {tokio::time::timeout(watchdog_secs(10),wire.entered.acquire()).await.unwrap().unwrap().forget();true} else {false}
                 }
             };
-            let control=if reached {Some(tokio::time::timeout(Duration::from_secs(10),fixture.shared.workers.control()).await)} else {None};
+            let control=if reached {Some(tokio::time::timeout(watchdog_secs(10),fixture.shared.workers.control()).await)} else {None};
             let independent=control.as_ref().is_some_and(|result|result.as_ref().is_ok_and(std::result::Result::is_ok));drop(control);
             wire.release.add_permits(32);
             let outcome=match completed {Some(result)=>result,None=>registration.await.unwrap()};
@@ -3914,7 +3912,7 @@ fn cached_search_without_job_pin_keeps_ann_in_root_drain_through_finish_or_unwin
             assert_eq!(joined.is_err(), unwind);
             assert_eq!(fixture.shared.activity.counter.load(Ordering::SeqCst), 0);
         });
-        let (gate, count, pending) = ready.recv_timeout(Duration::from_secs(10)).unwrap();
+        let (gate, count, pending) = ready.recv_timeout(watchdog_secs(10)).unwrap();
         let early = done.try_recv();
         let root_waiting = matches!(early, Err(std::sync::mpsc::TryRecvError::Empty));
         if unwind {
@@ -3925,7 +3923,7 @@ fn cached_search_without_job_pin_keeps_ann_in_root_drain_through_finish_or_unwin
         let completed = match early {
             Ok(value) => value,
             Err(std::sync::mpsc::TryRecvError::Empty) => {
-                done.recv_timeout(Duration::from_secs(10)).unwrap()
+                done.recv_timeout(watchdog_secs(10)).unwrap()
             }
             Err(error) => panic!("root delivery: {error}"),
         };
@@ -3998,8 +3996,8 @@ async fn assert_reviewed_remote_catalog_apply(
     source: &Path,
     wire: &FactoryWire,
 ) {
-    const WATCHDOG: Duration = Duration::from_secs(10);
     const REQUESTED: &str = "config_version = 2\n[hybrid]\nenabled = true\nranking = 'lexical'\n";
+    let guard = watchdog_secs(10);
 
     let indexed = call_tool(shared, None, "index_project", json!({"path": root}))
         .await
@@ -4036,7 +4034,7 @@ async fn assert_reviewed_remote_catalog_apply(
     let status = |job_id: Value| reviewed_remote_job_status(shared, job_id);
     let settled = || async {
         tokio::time::timeout(
-            WATCHDOG,
+            guard,
             shared.activity.drain(Duration::from_millis(
                 shared.daemon_settings().drain_poll_ms,
             )),
@@ -4057,13 +4055,13 @@ async fn assert_reviewed_remote_catalog_apply(
     assert_eq!(accepted["apply_status"], 0);
     assert_eq!(accepted["applied"], false);
     let job = accepted["job"]["job_id"].clone();
-    tokio::time::timeout(WATCHDOG, wire.entered.acquire())
+    tokio::time::timeout(guard, wire.entered.acquire())
         .await
         .expect("reviewed remote embedding entered provider")
         .unwrap()
         .forget();
     let while_gated = selected();
-    let hits = search_while_reviewed_remote_job_waits(shared, session, WATCHDOG).await;
+    let hits = search_while_reviewed_remote_job_waits(shared, session, guard).await;
     // This comment leaves the requested model and index recipes unchanged.
     std::fs::write(source, format!("{REQUESTED}# Edited after review.\n")).unwrap();
     wire.release.add_permits(1);
@@ -4154,7 +4152,7 @@ async fn assert_reviewed_cached_vector_replacement(
         assert_eq!(reply["apply_status"], 0, "{reply}");
         drop(scope);
         tokio::time::timeout(
-            Duration::from_secs(10),
+            watchdog_secs(10),
             shared.activity.drain(Duration::from_millis(
                 shared.daemon_settings().drain_poll_ms,
             )),

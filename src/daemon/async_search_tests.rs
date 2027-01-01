@@ -4,6 +4,7 @@ use crate::hybrid::remote::{
     AsyncEmbedder, AsyncTransport, RemoteCall, RemoteExecution, StageFuture, WireRequest,
 };
 use crate::hybrid::wire::TransportResponse;
+use crate::test_wait::watchdog_secs;
 use crate::vector_cache::Embedder;
 use tokio::io::AsyncWriteExt;
 
@@ -60,7 +61,7 @@ fn start_actual(
 async fn joins_observed(receiver: std::sync::mpsc::Receiver<()>, count: usize) {
     tokio::task::spawn_blocking(move || {
         for _ in 0..count {
-            receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+            receiver.recv_timeout(watchdog_secs(5)).unwrap();
         }
     })
     .await
@@ -178,7 +179,7 @@ async fn remote_query_wait_releases_search_capacity_for_actual_lexical_dispatch(
         )
         .await
     });
-    tokio::time::timeout(Duration::from_secs(5), transport.entered.acquire())
+    tokio::time::timeout(watchdog_secs(5), transport.entered.acquire())
         .await
         .unwrap()
         .unwrap()
@@ -191,7 +192,7 @@ async fn remote_query_wait_releases_search_capacity_for_actual_lexical_dispatch(
         state.stages = Some(Arc::new(HybridStages::default()));
     }
     let second = tokio::time::timeout(
-        Duration::from_secs(5),
+        watchdog_secs(5),
         call_tool(
             &fixture.shared,
             Some(session),
@@ -363,7 +364,7 @@ async fn four_actual_remote_misses_share_one_flight_despite_initiator_and_follow
         })
     };
     let first = start();
-    tokio::time::timeout(Duration::from_secs(5), transport.entered.acquire())
+    tokio::time::timeout(watchdog_secs(5), transport.entered.acquire())
         .await
         .unwrap()
         .unwrap()
@@ -373,7 +374,7 @@ async fn four_actual_remote_misses_share_one_flight_despite_initiator_and_follow
     let fourth = start();
     tokio::task::spawn_blocking(move || {
         for _ in 0..4 {
-            joins.recv_timeout(Duration::from_secs(5)).unwrap();
+            joins.recv_timeout(watchdog_secs(5)).unwrap();
         }
     })
     .await
@@ -508,7 +509,7 @@ async fn concurrent_runtime_revisions_have_distinct_active_query_flights() {
             .unwrap()
             .unwrap(),
     );
-    tokio::time::timeout(Duration::from_secs(5), transport.entered.acquire())
+    tokio::time::timeout(watchdog_secs(5), transport.entered.acquire())
         .await
         .unwrap()
         .unwrap()
@@ -543,7 +544,7 @@ async fn last_remote_waiter_departure_allows_late_request_without_old_leader_rem
             .unwrap()
             .unwrap(),
     );
-    tokio::time::timeout(Duration::from_secs(5), transport.entered.acquire())
+    tokio::time::timeout(watchdog_secs(5), transport.entered.acquire())
         .await
         .unwrap()
         .unwrap()
@@ -681,7 +682,7 @@ async fn abandoned_cpu_result_keeps_payload_charge_until_returned_data_is_destro
     work.abort();
     assert!(work.await.is_err_and(|error| error.is_cancelled()));
     release.send(()).unwrap();
-    let charged = tokio::time::timeout(Duration::from_secs(5), observe)
+    let charged = tokio::time::timeout(watchdog_secs(5), observe)
         .await
         .unwrap()
         .unwrap();
@@ -725,9 +726,11 @@ async fn local_flight_followers_wait_async_and_running_inference_keeps_physical_
             .unwrap()
             .unwrap(),
     );
-    tokio::task::spawn_blocking(move || ready.recv_timeout(Duration::from_secs(5)).unwrap())
-        .await
-        .unwrap();
+    tokio::task::spawn_blocking(move || {
+        ready.recv_timeout(watchdog_secs(5)).unwrap();
+    })
+    .await
+    .unwrap();
     let second = start_actual(
         &fixture,
         search_operation(&fixture.shared, "search_docs")
@@ -771,7 +774,7 @@ async fn local_flight_followers_wait_async_and_running_inference_keeps_physical_
     drop(spare);
     release.send(()).unwrap();
     tokio::time::timeout(
-        Duration::from_secs(5),
+        watchdog_secs(5),
         fixture.shared.activity.drain(Duration::from_millis(1)),
     )
     .await
@@ -845,7 +848,7 @@ async fn cancelled_or_expired_queued_search_starts_no_phase_or_provider() {
         if !expiry {
             op.cancellation().cancel();
         }
-        let error = tokio::time::timeout(Duration::from_secs(5), work)
+        let error = tokio::time::timeout(watchdog_secs(5), work)
             .await
             .unwrap()
             .unwrap_err();
@@ -895,13 +898,13 @@ async fn original_request_deadline_spans_embedding_preparation_and_remote_rerank
     let work = start_actual(&fixture, op.clone());
     embedding.entered.acquire().await.unwrap().forget();
     embedding.release.add_permits(1);
-    tokio::time::timeout(Duration::from_secs(5), rerank.entered.acquire())
+    tokio::time::timeout(watchdog_secs(5), rerank.entered.acquire())
         .await
         .unwrap()
         .unwrap()
         .forget();
     clock.advance(Duration::from_secs(1));
-    let error = tokio::time::timeout(Duration::from_secs(5), work)
+    let error = tokio::time::timeout(watchdog_secs(5), work)
         .await
         .unwrap()
         .unwrap()
@@ -1188,7 +1191,7 @@ async fn scoped_remote_codec_retains_original_connection_until_physical_completi
             drop(request);
             drop(scope);
             // A shared embedding leader must also have observed last departure.
-            tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::time::timeout(watchdog_secs(5), async {
                 while execution.snapshot().active != 0 {
                     tokio::task::yield_now().await;
                 }
@@ -1199,7 +1202,7 @@ async fn scoped_remote_codec_retains_original_connection_until_physical_completi
             let no_http = transport.calls.load(Ordering::SeqCst) == 0;
             // Cleanup precedes the RED assertion, including controlled unwind.
             release.send(()).unwrap();
-            let retired = tokio::time::timeout(Duration::from_secs(5), slots.acquire())
+            let retired = tokio::time::timeout(watchdog_secs(5), slots.acquire())
                 .await
                 .unwrap()
                 .unwrap();
@@ -1370,7 +1373,7 @@ fn publication_contention_case(expiry: bool) {
                 held.send(()).unwrap();
                 proceed.recv().unwrap();
             });
-            acquired.recv_timeout(Duration::from_secs(5)).unwrap();
+            acquired.recv_timeout(watchdog_secs(5)).unwrap();
             transport.release.add_permits(1);
             begin.await.unwrap();
             let control = call_tool(&fixture.shared, None, "list_projects", json!({})).await;
@@ -1390,18 +1393,16 @@ fn publication_contention_case(expiry: bool) {
             );
         });
     });
-    let cancellation = configuration.recv_timeout(Duration::from_secs(5)).unwrap();
-    let entered = attempt.recv_timeout(Duration::from_secs(5)).is_ok();
+    let cancellation = configuration.recv_timeout(watchdog_secs(5)).unwrap();
+    let entered = attempt.recv_timeout(watchdog_secs(5)).is_ok();
     go.send(()).unwrap();
-    let control = progressed
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap_or(false);
+    let control = progressed.recv_timeout(watchdog_secs(5)).unwrap_or(false);
     if expiry {
         clock.advance(Duration::from_secs(1));
     } else {
         cancellation.cancellation().cancel();
     }
-    let outcome = result.recv_timeout(Duration::from_secs(5));
+    let outcome = result.recv_timeout(watchdog_secs(5));
     // Release the actual project publication writer before every RED assertion.
     release.send(()).unwrap();
     runtime.join().unwrap();
@@ -1463,14 +1464,14 @@ async fn status_projects_actual_remote_queue_cpu_and_retained_owners() {
         })
     };
     let first = launch(operation());
-    tokio::time::timeout(Duration::from_secs(5), wire.entered.acquire())
+    tokio::time::timeout(watchdog_secs(5), wire.entered.acquire())
         .await
         .unwrap()
         .unwrap()
         .forget();
     let queued = operation();
     let second = launch(queued.clone());
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(watchdog_secs(5), async {
         while fixture.shared.remote.snapshot().pending != 1 {
             tokio::task::yield_now().await;
         }
@@ -1635,7 +1636,7 @@ async fn status_tracks_actual_codec_cpu_after_caller_cancellation_until_physical
         proceed
             .lock()
             .unwrap()
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(watchdog_secs(5))
             .unwrap();
     }));
     shared.remote = Arc::new(remote);
@@ -1778,7 +1779,7 @@ async fn actual_multistage_execution_durations_separate_queue_cpu_http_backoff_a
         )
         .await
     });
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(watchdog_secs(5), async {
         while fixture.shared.workers.snapshot()["cpu_search_pending"] != 1 {
             tokio::task::yield_now().await;
         }

@@ -1,3 +1,6 @@
+#[path = "support/wait.rs"]
+mod wait;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -125,7 +128,8 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) {
 }
 
 fn recv_batch(rx: &Receiver<Vec<PathBuf>>, timeout: Duration) -> Vec<PathBuf> {
-    rx.recv_timeout(timeout).expect("watcher batch")
+    rx.recv_timeout(wait::watchdog(timeout))
+        .expect("watcher batch")
 }
 
 fn recv_none(rx: &Receiver<Vec<PathBuf>>, timeout: Duration) {

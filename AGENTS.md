@@ -102,6 +102,11 @@ Accept snapshots/baseline only as a deliberate, reviewed delta (see below).
 ## Hard rules
 
 - No `unwrap`/`expect`/`panic!` in `src/**` (tests may use them).
+- Never gate functional CI tests on short wall-clock waits or inherited
+  client timeouts. Wait for observable state or a signal. Use a hang guard
+  of at least five minutes on CI (`tests/support/wait.rs`, `daemon_client.rs`
+  and equivalents in `docs/ci.md`). Keep product settings, explicit deadline
+  tests and performance gates separate. Prefer controlled clocks for timing tests.
 - New direct crates require an ADR. List and review new transitive crates
   together with the lockfile change. Keep network crates out of the offline
   default build.

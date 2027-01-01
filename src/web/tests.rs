@@ -45,7 +45,7 @@ fn shutdown_is_armed_before_announcement() {
                 "web::tests::shutdown_is_armed_before_announcement",
             ])
             .env(CHILD_SIGNAL, signal)
-            .timeout(Duration::from_secs(10))
+            .timeout(crate::test_wait::watchdog_secs(10))
             .assert()
             .success();
     }
@@ -151,7 +151,7 @@ async fn transport_scenario(timeout_ms: u64, disconnect: bool) {
     let mut client = platform::web::connect_loopback(address).await.unwrap();
     let body = r#"{"query":"hello"}"#;
     client.write_all(format!("POST /api/v1/projects/1/search HTTP/1.1\r\nHost: {address}\r\nOrigin: http://{address}\r\nCookie: test=secret\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(10), entered.recv())
+    tokio::time::timeout(crate::test_wait::watchdog_secs(10), entered.recv())
         .await
         .unwrap()
         .unwrap();
@@ -181,12 +181,15 @@ async fn transport_scenario(timeout_ms: u64, disconnect: bool) {
             .unwrap();
     } else {
         let mut answer = Vec::new();
-        tokio::time::timeout(Duration::from_secs(10), client.read_buf(&mut answer))
-            .await
-            .unwrap()
-            .unwrap();
+        tokio::time::timeout(
+            crate::test_wait::watchdog_secs(10),
+            client.read_buf(&mut answer),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert!(String::from_utf8_lossy(&answer).contains("504 Gateway Timeout"));
-        tokio::time::timeout(Duration::from_secs(10), closed.recv())
+        tokio::time::timeout(crate::test_wait::watchdog_secs(10), closed.recv())
             .await
             .unwrap()
             .unwrap();
@@ -203,10 +206,13 @@ async fn transport_scenario(timeout_ms: u64, disconnect: bool) {
         let mut stalled = platform::web::connect_loopback(address).await.unwrap();
         stalled.write_all(format!("POST /api/v1/projects/1/search HTTP/1.1\r\nHost: {address}\r\nOrigin: http://{address}\r\nCookie: test=secret\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 100\r\n\r\n{{").as_bytes()).await.unwrap();
         let mut answer = Vec::new();
-        tokio::time::timeout(Duration::from_secs(10), stalled.read_to_end(&mut answer))
-            .await
-            .unwrap()
-            .unwrap();
+        tokio::time::timeout(
+            crate::test_wait::watchdog_secs(10),
+            stalled.read_to_end(&mut answer),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert!(String::from_utf8_lossy(&answer).contains("504 Gateway Timeout"));
     }
     server.abort();

@@ -6,7 +6,9 @@ use std::io::{BufRead, Read, Write};
 use std::sync::atomic::AtomicU8;
 use std::sync::mpsc as std_mpsc;
 
-const WATCHDOG: Duration = Duration::from_secs(30);
+fn watchdog() -> Duration {
+    crate::test_wait::watchdog_secs(30)
+}
 
 #[derive(Debug, Serialize)]
 struct Prefix {
@@ -87,16 +89,16 @@ fn daemon_admission_lease_survives_returned_work_and_held_native_tail() {
                 let caller = std::thread::spawn(move || {
                     ownership.test_hold_write_cancellation(entered, proceed);
                 });
-                observed.recv_timeout(WATCHDOG).unwrap();
+                observed.recv_timeout(watchdog()).unwrap();
                 caller_sent.send(caller).unwrap();
                 Err::<(), _>(Error::internal("controlled daemon work failure"))
             },
         )
     });
-    let transport = ready.recv_timeout(WATCHDOG).unwrap();
+    let transport = ready.recv_timeout(watchdog()).unwrap();
     let client = transport.connect_blocking(&endpoint).unwrap();
-    let caller = caller_received.recv_timeout(WATCHDOG).unwrap();
-    let deadline = std::time::Instant::now() + WATCHDOG;
+    let caller = caller_received.recv_timeout(watchdog()).unwrap();
+    let deadline = std::time::Instant::now() + watchdog();
     while !transport.test_quiesced() && std::time::Instant::now() < deadline {
         std::thread::yield_now();
     }
@@ -157,7 +159,7 @@ fn never_polled_admitted_handler_retains_original_permit_through_native_tail() {
             let caller = std::thread::spawn(move || {
                 ownership.test_hold_write_cancellation(entered, proceed);
             });
-            observing.recv_timeout(WATCHDOG).unwrap();
+            observing.recv_timeout(watchdog()).unwrap();
             if abort_before_admission {
                 cancellation.abort();
             }
@@ -308,15 +310,15 @@ fn stalled_get_doc_retains_original_connection_until_native_retirement() {
                 shutdown,
                 permit,
             ));
-            let prefix = tokio::time::timeout(WATCHDOG, observed).await;
+            let prefix = tokio::time::timeout(watchdog(), observed).await;
             // Hold an actual cancellation caller's original native-user charge.
             // Unread bytes alone do not establish that native retirement is pending.
             let cancelling = std::thread::spawn(move || {
                 ownership.test_hold_write_cancellation(cancel_entered, cancel_proceed);
             });
-            let cancel_held = cancel_observed.recv_timeout(WATCHDOG).is_ok();
+            let cancel_held = cancel_observed.recv_timeout(watchdog()).is_ok();
             fixture.shared.workers.shutdown();
-            let joined = tokio::time::timeout(WATCHDOG, &mut handler).await;
+            let joined = tokio::time::timeout(watchdog(), &mut handler).await;
             let phase = reader_phase.load(Ordering::Acquire);
             let candidate = json!({
                 "schema":1,"phase":"candidate-before-cleanup",
@@ -338,7 +340,7 @@ fn stalled_get_doc_retains_original_connection_until_native_retirement() {
                 handler.abort();
                 let _ = handler.await;
             }
-            let cleanup = tokio::time::timeout(WATCHDOG, done).await;
+            let cleanup = tokio::time::timeout(watchdog(), done).await;
             (candidate, saved, cleanup)
         }))
     })

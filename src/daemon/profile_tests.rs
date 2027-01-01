@@ -309,12 +309,13 @@ fn shared_catalog_reopen_releases_control_while_a_writer_holds_the_configuration
     .unwrap();
     let result = runtime.block_on(async {
         let attempt = tokio::time::timeout(
-            Duration::from_secs(2),
+            crate::test_wait::watchdog_secs(2),
             registration_async::run(&shared, std::process::id(), root.path(), false, None),
         )
         .await?;
         let control =
-            tokio::time::timeout(Duration::from_secs(2), shared.workers.control()).await?;
+            tokio::time::timeout(crate::test_wait::watchdog_secs(2), shared.workers.control())
+                .await?;
         drop(control.unwrap());
         Ok::<_, tokio::time::error::Elapsed>(attempt)
     });

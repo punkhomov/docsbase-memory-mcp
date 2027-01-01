@@ -2389,7 +2389,8 @@ impl TestBuildGate {
     fn wait(&self) {
         let (lock, ready) = &*self.0;
         if let Ok(open) = lock.lock() {
-            let _ = ready.wait_timeout_while(open, Duration::from_mins(2), |open| !*open);
+            // Debug integration builds also use this gate outside cfg(test).
+            let _ = ready.wait_timeout_while(open, Duration::from_mins(5), |open| !*open);
         }
         #[cfg(test)]
         assert!(

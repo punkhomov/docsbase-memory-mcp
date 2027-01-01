@@ -9,6 +9,8 @@ import tempfile
 import time
 import unittest
 
+from ci_watchdog import watchdog_seconds
+
 
 OBSERVER = Path(__file__).with_name("observe-tests.py")
 
@@ -133,7 +135,7 @@ while not Path(sys.argv[1]).exists():
                      if key != "GITHUB_STEP_SUMMARY"},
             )
             try:
-                deadline = time.monotonic() + 10
+                deadline = time.monotonic() + watchdog_seconds(10)
                 report_path = root / "fixture/execute.json"
                 while time.monotonic() < deadline:
                     if report_path.exists():
@@ -148,7 +150,7 @@ while not Path(sys.argv[1]).exists():
                 self.assertIn("entered controlled wait", (root / "fixture/execute.log").read_text())
             finally:
                 release.touch()
-                stdout, stderr = child.communicate(timeout=10)
+                stdout, stderr = child.communicate(timeout=watchdog_seconds(10))
             self.assertEqual(child.returncode, 0, stderr)
             self.assertIn("elapsed; last output", stdout)
             self.assertEqual(json.loads(report_path.read_text())["status"], "completed")
