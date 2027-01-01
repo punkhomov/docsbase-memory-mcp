@@ -127,10 +127,15 @@ fn assert_catalog_views(client: &mut Client, updated: i64, state: &str, other: i
     }
 }
 
-fn start_shared_daemon(cache: &Path, config: &Path) -> (Daemon, test_transport::TestTransport) {
+fn start_configured_daemon(
+    cache: &Path,
+    config: &Path,
+    args: &[&str],
+) -> (Daemon, test_transport::TestTransport) {
     let mut daemon = Daemon(
         cli(cache, config)
-            .args(["serve", "--grace-ms", &wait::grace_ms_arg(5_000)])
+            .arg("serve")
+            .args(args)
             .current_dir(config)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -163,7 +168,11 @@ fn shared_v5_watcher_updates_one_project_while_another_remains_searchable() {
         index_project_through_cli(cache.path(), config.path(), first.path(), "earlierlemur");
     let other_id =
         index_project_through_cli(cache.path(), config.path(), other.path(), "separateotter");
-    let (_daemon, transport) = start_shared_daemon(cache.path(), config.path());
+    let (_daemon, transport) = start_configured_daemon(
+        cache.path(),
+        config.path(),
+        &["--grace-ms", &wait::grace_ms_arg(5_000)],
+    );
     let client = |id| {
         let mut client = daemon_client::connect(&transport, cache.path()).unwrap();
         client.handshake_registry().unwrap();
@@ -247,7 +256,11 @@ fn shared_v5_indexes_new_projects_and_syncs_an_existing_project() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(config.path().join("config.toml"), "config_version = 2\n").unwrap();
     seed_empty_v5(cache.path());
-    let (_daemon, transport) = start_shared_daemon(cache.path(), config.path());
+    let (_daemon, transport) = start_configured_daemon(
+        cache.path(),
+        config.path(),
+        &["--grace-ms", &wait::grace_ms_arg(5_000)],
+    );
     let project_id =
         index_project_through_cli(cache.path(), config.path(), root.path(), "connectedvireo");
     let mut client = daemon_client::connect(&transport, cache.path()).unwrap();
@@ -413,7 +426,7 @@ fn fresh_v2_website_index_initializes_and_reopens_its_catalog() {
         (epoch, generation)
     };
     let (epoch, generation) = identity(&cache);
-    let (mut daemon, transport) = start_shared_daemon(&cache, config.path());
+    let (mut daemon, transport) = start_configured_daemon(&cache, config.path(), &[]);
     let mut client = daemon_client::connect(&transport, &cache).unwrap();
     client.handshake_registry().unwrap();
     client

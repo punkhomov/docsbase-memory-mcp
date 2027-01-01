@@ -24,12 +24,16 @@ fn wire_gate() -> Arc<WireGate> {
         release: tokio::sync::Semaphore::new(0),
     })
 }
-fn remote_fixture(transport: &Arc<WireGate>) -> Arc<RemoteFixture> {
+fn wire_policy() -> crate::hybrid::remote_settings::RemoteSettings {
     let mut policy = crate::hybrid::remote_settings::standalone()
         .unwrap()
         .into_settings();
-    policy.retry_attempts = 1;
     policy.attempt_timeout_ms = crate::test_wait::watchdog_ms(policy.attempt_timeout_ms);
+    policy
+}
+fn remote_fixture(transport: &Arc<WireGate>) -> Arc<RemoteFixture> {
+    let mut policy = wire_policy();
+    policy.retry_attempts = 1;
     Arc::new(RemoteFixture {
         execution: RemoteExecution::with_transport(
             &policy,
@@ -102,10 +106,13 @@ impl Embedder for RemoteFixture {
     }
     fn embed_query(&self, text: &str) -> Result<Vec<f32>> {
         self.sync_calls.fetch_add(1, Ordering::SeqCst);
-        let policy = crate::search::settings::standalone().unwrap();
+        let mut policy = crate::search::settings::standalone()
+            .unwrap()
+            .into_settings();
+        policy.request_timeout_ms = crate::test_wait::watchdog_ms(policy.request_timeout_ms);
         let call = RemoteCall::new(
             crate::search::operation::SearchOperation::new(
-                policy.settings(),
+                &policy,
                 Instant::now(),
                 crate::hybrid::work::Cancellation::new(),
             )
@@ -149,8 +156,6 @@ async fn remote_query_wait_releases_search_capacity_for_actual_lexical_dispatch(
         reranker: None,
     });
     let shared = Arc::get_mut(&mut fixture.shared).unwrap();
-    shared.global_config.search.request_timeout_ms =
-        crate::test_wait::watchdog_ms(shared.global_config.search.request_timeout_ms);
     let mut policy = shared.global_config.daemon.clone();
     policy.search_active = 1;
     shared.workers = Arc::new(
@@ -265,9 +270,7 @@ async fn remote_rerank_finishes_owned_snapshot_after_writer_and_runtime_reload()
     let transport = wire_gate();
     let reranker = Arc::new(RemoteReranker {
         execution: RemoteExecution::with_transport(
-            crate::hybrid::remote_settings::standalone()
-                .unwrap()
-                .settings(),
+            &wire_policy(),
             crate::daemon::settings::standalone().unwrap().settings(),
             transport.clone(),
         )
@@ -336,9 +339,7 @@ async fn four_actual_remote_misses_share_one_flight_despite_initiator_and_follow
     let transport = wire_gate();
     let remote = Arc::new(RemoteFixture {
         execution: RemoteExecution::with_transport(
-            crate::hybrid::remote_settings::standalone()
-                .unwrap()
-                .settings(),
+            &wire_policy(),
             crate::daemon::settings::standalone().unwrap().settings(),
             transport.clone(),
         )
@@ -644,10 +645,11 @@ async fn abandoned_cpu_result_keeps_payload_charge_until_returned_data_is_destro
         .into_settings();
     settings.max_request_payload_bytes = 4096;
     settings.max_retained_payload_bytes = 4096;
+    settings.request_timeout_ms = crate::test_wait::watchdog_ms(settings.request_timeout_ms);
     let budget = crate::search::budget::PayloadBudget::new(settings).unwrap();
     let call = RemoteCall::new(
         crate::search::operation::SearchOperation::new(
-            crate::search::settings::standalone().unwrap().settings(),
+            budget.settings(),
             Instant::now(),
             crate::hybrid::work::Cancellation::new(),
         )
@@ -656,9 +658,7 @@ async fn abandoned_cpu_result_keeps_payload_charge_until_returned_data_is_destro
     .with_payload_reservation(Arc::new(budget.reserve(4096).unwrap()));
     let execution = Arc::new(
         RemoteExecution::with_transport(
-            crate::hybrid::remote_settings::standalone()
-                .unwrap()
-                .settings(),
+            &wire_policy(),
             crate::daemon::settings::standalone().unwrap().settings(),
             wire_gate(),
         )
@@ -827,7 +827,12 @@ async fn cancelled_or_expired_queued_search_starts_no_phase_or_provider() {
         );
         ready.await.unwrap();
         let now = Instant::now();
-        let deadline = now + Duration::from_secs(if expiry { 1 } else { 30 });
+        let deadline = now
+            + if expiry {
+                Duration::from_secs(1)
+            } else {
+                watchdog_secs(30)
+            };
         let op = crate::search::operation::SearchOperation::constrained(
             &fixture.shared.global_config.search,
             now,
@@ -874,9 +879,7 @@ async fn original_request_deadline_spans_embedding_preparation_and_remote_rerank
     let rerank = wire_gate();
     let reranker = Arc::new(RemoteReranker {
         execution: RemoteExecution::with_transport(
-            crate::hybrid::remote_settings::standalone()
-                .unwrap()
-                .settings(),
+            &wire_policy(),
             crate::daemon::settings::standalone().unwrap().settings(),
             rerank.clone(),
         )
@@ -924,9 +927,7 @@ async fn remote_rerank_retained_peak_refuses_before_clone_or_provider() {
     let transport = wire_gate();
     let reranker = Arc::new(RemoteReranker {
         execution: RemoteExecution::with_transport(
-            crate::hybrid::remote_settings::standalone()
-                .unwrap()
-                .settings(),
+            &wire_policy(),
             crate::daemon::settings::standalone().unwrap().settings(),
             transport.clone(),
         )

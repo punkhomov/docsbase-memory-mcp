@@ -22,7 +22,33 @@ pub(super) struct Fixture {
 
 impl Fixture {
     pub(super) fn new(stages: HybridStages) -> Self {
-        Self::with_global(stages, "# Legacy test runtime")
+        // Keep the legacy runtime. Both the operation and the transport limit
+        // the lifetime of a request held at a test gate.
+        let defaults = Config::default();
+        let request = crate::test_wait::watchdog_ms(defaults.search.request_timeout_ms);
+        let attempt = crate::test_wait::watchdog_ms(defaults.remote.attempt_timeout_ms);
+        let control = crate::test_wait::watchdog_ms(defaults.daemon.control_timeout_ms);
+        let fixture = Self::with_global(
+            stages,
+            &format!(
+                "[search]\nrequest_timeout_ms = {request}\n\
+                 [remote]\nattempt_timeout_ms = {attempt}\n\
+                 [daemon]\ncontrol_timeout_ms = {control}\n"
+            ),
+        );
+        assert_eq!(
+            fixture.shared.global_config.daemon.control_timeout_ms,
+            control
+        );
+        assert_eq!(
+            fixture.shared.global_config.search.request_timeout_ms,
+            request
+        );
+        assert_eq!(
+            fixture.shared.global_config.remote.attempt_timeout_ms,
+            attempt
+        );
+        fixture
     }
 
     pub(super) fn with_global(stages: HybridStages, global: &str) -> Self {

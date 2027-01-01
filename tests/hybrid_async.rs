@@ -49,10 +49,11 @@ impl AsyncTransport for Scripted {
 }
 
 fn call() -> RemoteCall {
-    let settings = docsbase_memory::search::settings::standalone().unwrap();
-    RemoteCall::new(
-        SearchOperation::new(settings.settings(), Instant::now(), Cancellation::new()).unwrap(),
-    )
+    let mut settings = docsbase_memory::search::settings::standalone()
+        .unwrap()
+        .into_settings();
+    settings.request_timeout_ms = wait::watchdog_ms(settings.request_timeout_ms);
+    RemoteCall::new(SearchOperation::new(&settings, Instant::now(), Cancellation::new()).unwrap())
 }
 
 fn request() -> WireRequest {
@@ -63,8 +64,14 @@ fn request() -> WireRequest {
     }
 }
 
-fn immediate_policy() -> remote_settings::RemoteSettings {
+fn wire_policy() -> remote_settings::RemoteSettings {
     let mut policy = remote_settings::standalone().unwrap().into_settings();
+    policy.attempt_timeout_ms = wait::watchdog_ms(policy.attempt_timeout_ms);
+    policy
+}
+
+fn immediate_policy() -> remote_settings::RemoteSettings {
+    let mut policy = wire_policy();
     policy.retry_initial_ms = 0;
     policy.retry_max_ms = 0;
     policy.jitter_max_ms = 0;
@@ -342,7 +349,6 @@ async fn response_cap_checks_actual_body_before_retaining_excess() {
         let _=stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000000\r\nConnection: close\r\n\r\n012345678901234567890123456789").await;
     });
     let mut policy = immediate_policy();
-    policy.attempt_timeout_ms = wait::watchdog_ms(policy.attempt_timeout_ms);
     policy.max_response_bytes = 16;
     let resolver = Arc::new(
         docsbase_memory::daemon::remote::BoundedResolver::with_settings(
@@ -574,11 +580,8 @@ fn queued_cpu_work_is_skipped(shutdown: bool) {
 
 #[tokio::test]
 async fn async_retry_consumes_exactly_the_owner_attempt_budget() -> Result<()> {
-    let mut policy = remote_settings::standalone()?.into_settings();
+    let mut policy = immediate_policy();
     policy.retry_attempts = 3;
-    policy.retry_initial_ms = 0;
-    policy.retry_max_ms = 0;
-    policy.jitter_max_ms = 0;
     let transport = Arc::new(Scripted {
         statuses: Mutex::new([429, 503, 200].into()),
         calls: AtomicUsize::new(0),
@@ -599,7 +602,7 @@ async fn async_retry_consumes_exactly_the_owner_attempt_budget() -> Result<()> {
 async fn cancellation_during_network_releases_stage_without_a_retry() -> Result<()> {
     use std::future::Future;
     use std::task::Poll;
-    let policy = remote_settings::standalone()?.into_settings();
+    let policy = wire_policy();
     let transport = Arc::new(Scripted {
         statuses: Mutex::new([200].into()),
         calls: AtomicUsize::new(0),

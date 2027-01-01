@@ -41,7 +41,10 @@ fn fixture_with_config(
         DaemonPatch {
             control_active: Some(1),
             control_pending: Some(1),
-            idle_grace_ms: Some(60_000),
+            control_timeout_ms: Some(crate::test_wait::watchdog_ms(
+                DaemonSpec::DEFAULTS.control_timeout_ms,
+            )),
+            idle_grace_ms: Some(crate::test_wait::watchdog_ms(60_000)),
             ..DaemonPatch::default()
         },
     )
@@ -158,7 +161,7 @@ async fn graceful_stop_preserves_accepted_phase_admission_and_refuses_new_ingres
     let accepted = shared.activity.track();
     let operation = crate::search::operation::SearchOperation::with_timeout(
         std::time::Instant::now(),
-        Duration::from_secs(60),
+        crate::test_wait::watchdog_secs(60),
         crate::hybrid::work::Cancellation::new(),
     )
     .unwrap();

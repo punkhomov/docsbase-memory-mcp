@@ -3297,11 +3297,19 @@ fn open_configured_remote_catalog(
     wire: &Arc<FactoryWire>,
     dimensions: u32,
 ) -> Arc<Shared> {
+    let defaults = Config::default();
+    let attempt = crate::test_wait::watchdog_ms(defaults.remote.attempt_timeout_ms);
+    let control = crate::test_wait::watchdog_ms(defaults.daemon.control_timeout_ms);
     let mut shared = open_v2_index_shared_with_config(
         cache,
         config,
         &format!(
-            "config_version = 2\n[daemon]\nbackground_active = 2\n[providers.openrouter]\nenabled = true\n[hybrid]\nenabled = true\nranking = 'rrf'\n[hybrid.embedding]\nprovider = 'openrouter'\nmodel = '{}'\ndimensions = {dimensions}\n",
+            "config_version = 2\n\
+             [daemon]\nbackground_active = 2\ncontrol_timeout_ms = {control}\n\
+             [remote]\nattempt_timeout_ms = {attempt}\n\
+             [providers.openrouter]\nenabled = true\n\
+             [hybrid]\nenabled = true\nranking = 'rrf'\n\
+             [hybrid.embedding]\nprovider = 'openrouter'\nmodel = '{}'\ndimensions = {dimensions}\n",
             crate::hybrid::config::DEFAULT_EMBEDDING_MODEL
         ),
     );
